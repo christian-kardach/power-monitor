@@ -33,6 +33,18 @@ Turn them on in one place only, or every alert arrives twice.
 Add `"token"` if the server needs a login. In the ntfy app, subscribe to the
 topic on that server. Unsent messages are kept until the server is back.
 
+## Car charging (Zaptec)
+
+With a Zaptec login in `config.json`, finished charging sessions are imported
+hourly and matching steps are labelled `car`. The login can also control the
+charger, although this program only reads. Keep `config.json` private.
+
+```json
+{"zaptec": {"username": "you@example.com", "password": "..."}}
+```
+
+The car is expected on one phase. Change `car.phase` or `car.min_amps` if needed.
+
 ## Good to know
 
 - Missing values are stored as NULL, never 0. A load is never matched across a

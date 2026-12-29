@@ -26,16 +26,18 @@ DEFAULTS = {
         "motor_short_run_seconds": 120,
     },
     "ntfy": {"url": "", "topic": "power-monitor", "token": ""},
+    "zaptec": {"username": "", "password": "", "poll_seconds": 3600},
+    "car": {"phase": "l1", "min_amps": 10.0},
 }
 
 
 def load(path=None):
     """Defaults, overridden by config.json when it exists."""
-    sections = ("alerts", "ntfy")
+    sections = ("alerts", "ntfy", "zaptec", "car")
     config = {**DEFAULTS, **{s: dict(DEFAULTS[s]) for s in sections}}
     path = Path(path) if path else ROOT / "config.json"
     if path.exists():
-        user = json.loads(path.read_text(encoding="utf-8"))
+        user = json.loads(path.read_text(encoding="utf-8-sig"))
         for section in sections:
             config[section].update(user.pop(section, {}))
         config.update(user)

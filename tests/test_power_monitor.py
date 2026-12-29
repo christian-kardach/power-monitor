@@ -1,7 +1,7 @@
 import random
 import unittest
 
-from power_monitor import alerts, collect, config, detect, notify, store
+from power_monitor import alerts, collect, config, detect, notify, store, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -158,6 +158,50 @@ class NotifyTest(unittest.TestCase):
         self.assertIsNone(notify.deliver(self.db, self.config, up))
         self.assertIsNone(notify.deliver(self.db, self.config, up))
         self.assertEqual(sent, ["Power data stopped", "Resolved: Power data stopped"])
+
+
+class ZaptecTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.db = store.connect(":memory:")
+
+    def session(self, **changes):
+        points = [("2026-12-28T13:00:00+00:00", 0), ("2026-12-28T21:00:00+00:00", 3.3),
+                  ("2026-12-28T21:15:00+00:00", 0.8)]
+        return {"id": "a", "startDateTime": points[0][0], "endDateTime": "2026-12-29T07:00:00+00:00",
+                "energy": 4.1, "energyDetails": [{"timestamp": t, "energy": e} for t, e in points],
+                **changes}
+
+    def sync(self, now, *pages):
+        pages = list(pages)
+
+        def request(path, token=None, form=None, **query):
+            if path == "/oauth/token":
+                return {"access_token": "x"}
+            if path == "/api/chargers":
+                return {"Data": [{"Id": "c"}]}
+            sessions = pages.pop(0)
+            return {"sessions": sessions, "cursor": "n", "hasMore": bool(pages)}
+
+        return zaptec.sync(self.db, self.config, now, request)
+
+    def test_imports_all_pages_once_per_interval_and_removes_voided(self):
+        self.assertEqual(self.sync(START, [self.session()], [self.session(id="b")]), 2)
+        self.assertEqual(self.sync(START + 60_000), 0)
+        first = self.db.execute("SELECT * FROM car_energy ORDER BY ts").fetchone()
+        self.assertEqual(first["ts"] - first["from_ts"], 3_600_000)
+        self.sync(START + 7_200_000, [self.session(voided=True)])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM car_session").fetchone()[0], 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM car_energy").fetchone()[0], 2)
+
+    def test_marks_only_large_single_phase_steps_while_charging(self):
+        self.sync(START, [self.session()])
+        during = to_ms("2026-12-28T20:30:00Z")
+        steps = [detect.Step(ts, 0, 0, amps, 0) for ts, amps in (
+            (during, (14.5, 0, 0)), (during, (2.2, 0, 0)), (during, (14, 14, 14)),
+            (during - 4 * 3_600_000, (14.5, 0, 0)))]
+        zaptec.mark_car(self.db, steps, self.config)
+        self.assertEqual([s.label for s in steps], ["car", "", "", ""])
 
 
 class SunTest(unittest.TestCase):

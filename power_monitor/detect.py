@@ -15,6 +15,7 @@ class Step:
     amps: tuple
     segment: int
     solar: str = "unknown"
+    label: str = ""
 
     @property
     def is_on(self):
@@ -25,6 +26,10 @@ class Step:
 class Run:
     on: Step
     off: Step
+
+    @property
+    def label(self):
+        return self.on.label or self.off.label
 
     @property
     def seconds(self):
@@ -58,6 +63,11 @@ class Pattern:
     @property
     def reactive(self):
         return median(r.reactive for r in self.runs)
+
+    @property
+    def label(self):
+        labelled = [r.label for r in self.runs if r.label]
+        return labelled[0] if len(labelled) > len(self.runs) / 2 else ""
 
     @property
     def phases(self):

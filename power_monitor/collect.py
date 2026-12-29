@@ -1,8 +1,9 @@
 import json
+import time
 import urllib.parse
 import urllib.request
 
-from . import store
+from . import store, zaptec
 from .timeutil import to_iso, to_ms
 
 PAGE_SIZE = 5000
@@ -137,4 +138,10 @@ def sync(db, config, sources=SOURCES):
             counts[source] = sync_source(db, config, source)
         except (OSError, RuntimeError, ValueError, KeyError) as error:
             errors[source] = f"{type(error).__name__}: {error}"
+    # The car history comes from the internet, so it is only tried on full syncs.
+    if sources is SOURCES and zaptec.enabled(config):
+        try:
+            counts["zaptec"] = zaptec.sync(db, config, round(time.time() * 1000))
+        except (OSError, ValueError, KeyError) as error:
+            errors["zaptec"] = f"{type(error).__name__}: {error}"
     return counts, errors

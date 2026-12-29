@@ -2,7 +2,7 @@ import argparse
 import time
 from statistics import median
 
-from . import __version__, alerts, collect, config as configuration, detect, notify, store
+from . import __version__, alerts, collect, config as configuration, detect, notify, store, zaptec
 from .timeutil import local
 
 
@@ -87,6 +87,7 @@ def command_report(db, config, args):
 
     steps = detect.find_steps(readings, config)
     detect.mark_solar(db, steps, config)
+    zaptec.mark_car(db, steps, config)
     runs, unmatched = detect.pair_runs(steps, config)
 
     print(f"\nRepeating loads ({len(steps)} on/off steps, {len(runs)} complete runs, "
@@ -100,7 +101,7 @@ def command_report(db, config, args):
         spread = f"{duration(min(intervals))} to {duration(max(intervals))}" if intervals else ""
         print(f"  {pattern.phases:10} {pattern.watts:6.0f} {pattern.reactive:6.0f}  {f'{l1:.1f}/{l2:.1f}/{l3:.1f}':16} "
               f"{len(pattern.runs):4}  {duration(median(r.seconds for r in pattern.runs)):>9}  "
-              f"{every:>12}  {spread}")
+              f"{every:>12}  {spread}  {pattern.label}".rstrip())
 
     if args.steps:
         print("\nSteps")
@@ -108,8 +109,18 @@ def command_report(db, config, args):
         for s in steps:
             amps = "/".join(f"{a:+.1f}" for a in s.amps)
             note = "  no match" if id(s) in lonely else ""
+            if s.label:
+                note += f"  {s.label}"
             print(f"  {local(s.ts)}  {'on ' if s.is_on else 'off'} {s.watts:+6.0f} W  "
                   f"{amps:16}  {s.solar}{note}")
+
+    charging = db.execute(
+        "SELECT MIN(from_ts) AS start, MAX(ts) AS end, SUM(kwh) AS kwh FROM car_energy "
+        "WHERE ts >= ? GROUP BY session_id ORDER BY start", (since,)).fetchall()
+    if charging:
+        print("\nCar charging (from Zaptec, times to the nearest hour or so)")
+        for c in charging:
+            print(f"  {local(c['start'])} to {local(c['end'])}  {c['kwh']:.1f} kWh")
 
     open_alerts = db.execute("SELECT * FROM alert WHERE closed_ts IS NULL").fetchall()
     print(f"\nOpen alerts: {len(open_alerts)}")

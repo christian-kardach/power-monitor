@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS inverter (
     ts INTEGER PRIMARY KEY,
     active_power_w REAL, battery_power_w REAL, status TEXT
 );
+CREATE TABLE IF NOT EXISTS car_session (
+    id TEXT PRIMARY KEY,
+    start_ts INTEGER, end_ts INTEGER, kwh REAL
+);
+CREATE TABLE IF NOT EXISTS car_energy (
+    session_id TEXT, ts INTEGER, from_ts INTEGER, kwh REAL,
+    PRIMARY KEY (session_id, ts)
+);
 CREATE TABLE IF NOT EXISTS sync (
     source TEXT PRIMARY KEY,
     last_ts INTEGER NOT NULL
@@ -54,7 +62,7 @@ CREATE TABLE IF NOT EXISTS notification (
 );
 """
 
-KEYS = {"room": ("ts", "address")}
+KEYS = {"room": ("ts", "address"), "car_session": ("id",), "car_energy": ("session_id", "ts")}
 
 
 def connect(path):
