@@ -100,10 +100,15 @@ def find_gaps(readings, gap_seconds):
 
 
 def split_segments(readings, gap_seconds):
-    """Split where data is missing, so a gap never looks like a switch."""
+    """Split where data is missing or solar is being exported.
+
+    A gap must not look like a switch. During export the currents show size but
+    not direction, so switching a load on can lower them.
+    """
     segments, current = [], []
     for r in readings:
-        if None in (r["l1"], r["l2"], r["l3"], r["power"]):
+        exporting = (r["power_production"] or 0) > 0
+        if exporting or None in (r["l1"], r["l2"], r["l3"], r["power"]):
             if current:
                 segments.append(current)
             current = []
@@ -173,6 +178,10 @@ def pair_runs(steps, config):
         ]
         unmatched += expired
         waiting = [s for s in waiting if s not in expired]
+        if (step.watts > 0) != step.is_on:
+            # Power and current disagree, so something else changed as well.
+            unmatched.append(step)
+            continue
         if step.is_on:
             waiting.append(step)
             continue

@@ -1,5 +1,7 @@
 import random
+import tempfile
 import unittest
+from pathlib import Path
 
 from power_monitor import alerts, collect, config, detect, notify, store, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
@@ -42,6 +44,25 @@ class DetectTest(unittest.TestCase):
                             reactive=1800 if 200 <= s < 500 else 0) for s in range(0, 800, 10)]
         _, runs, _ = self.detect(readings)
         self.assertEqual([r.reactive for r in runs], [1800])
+
+    def test_export_is_not_used_for_steps(self):
+        readings = [reading(s, l1=8, production=3000) for s in range(0, 300, 10)]
+        readings += [reading(s, l1=2, production=800) for s in range(300, 600, 10)]
+        self.assertEqual(self.detect(readings)[0], [])
+
+    def test_step_where_power_and_current_disagree_is_not_paired(self):
+        steps = [detect.Step(START, -900, 0, (5, 0, 0), 0),
+                 detect.Step(START + 60_000, 900, 0, (-5, 0, 0), 0)]
+        runs, unmatched = detect.pair_runs(steps, self.config)
+        self.assertEqual((len(runs), len(unmatched)), (0, 2))
+
+    def test_secrets_file_is_merged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "config.json").write_text('{"step_amps": 2}')
+            Path(folder, "secrets.json").write_text('{"zaptec": {"username": "u"}}')
+            loaded = config.load(Path(folder, "config.json"))
+        self.assertEqual((loaded["step_amps"], loaded["zaptec"]["username"]), (2, "u"))
+        self.assertEqual(loaded["zaptec"]["poll_seconds"], 3600)
 
     def test_gap_is_not_a_step(self):
         readings = [reading(s, l1=5) for s in range(0, 300, 10)]

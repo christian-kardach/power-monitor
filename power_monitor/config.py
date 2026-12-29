@@ -32,12 +32,19 @@ DEFAULTS = {
 
 
 def load(path=None):
-    """Defaults, overridden by config.json when it exists."""
+    """Defaults, overridden by config.json and then secrets.json next to it.
+
+    Keep passwords in secrets.json. A program that may not read it still gets
+    all other settings.
+    """
     sections = ("alerts", "ntfy", "zaptec", "car")
     config = {**DEFAULTS, **{s: dict(DEFAULTS[s]) for s in sections}}
     path = Path(path) if path else ROOT / "config.json"
-    if path.exists():
-        user = json.loads(path.read_text(encoding="utf-8-sig"))
+    for file in (path, path.with_name("secrets.json")):
+        try:
+            user = json.loads(file.read_text(encoding="utf-8-sig"))
+        except (FileNotFoundError, PermissionError):
+            continue
         for section in sections:
             config[section].update(user.pop(section, {}))
         config.update(user)

@@ -90,11 +90,18 @@ def command_report(db, config, args):
     zaptec.mark_car(db, steps, config)
     runs, unmatched = detect.pair_runs(steps, config)
 
-    print(f"\nRepeating loads ({len(steps)} on/off steps, {len(runs)} complete runs, "
+    exporting = sum((r["power_production"] or 0) > 0 for r in readings)
+    if exporting:
+        print(f"  {exporting} readings skipped for on/off detection while exporting solar")
+    clear = [r for r in runs if "solar" not in (r.on.solar, r.off.solar)]
+
+    print(f"\nRepeating loads ({len(steps)} on/off steps, {len(clear)} complete runs, "
           f"{len(unmatched)} steps without a match)")
+    if len(clear) < len(runs):
+        print(f"  {len(runs) - len(clear)} runs left out because solar was producing")
     print(f"  {'phases':10} {'watts':>6} {'var':>6}  {'amps L1/L2/L3':16} {'runs':>4}  "
           f"{'run time':>9}  {'starts every':>12}  range")
-    for pattern in detect.group_runs(runs, config):
+    for pattern in detect.group_runs(clear, config):
         l1, l2, l3 = pattern.amps
         intervals = pattern.start_intervals
         every = duration(median(intervals)) if intervals else "-"
@@ -113,6 +120,11 @@ def command_report(db, config, args):
                 note += f"  {s.label}"
             print(f"  {local(s.ts)}  {'on ' if s.is_on else 'off'} {s.watts:+6.0f} W  "
                   f"{amps:16}  {s.solar}{note}")
+
+    motor = detect.motor_runs(readings, config)
+    if motor:
+        print(f"\nMotor starts (from reactive power, also works with solar): {len(motor)}, "
+              f"typical run {duration(median(s for _, s in motor))}")
 
     charging = db.execute(
         "SELECT MIN(from_ts) AS start, MAX(ts) AS end, SUM(kwh) AS kwh FROM car_energy "

@@ -35,9 +35,10 @@ topic on that server. Unsent messages are kept until the server is back.
 
 ## Car charging (Zaptec)
 
-With a Zaptec login in `config.json`, finished charging sessions are imported
+With a Zaptec login in `secrets.json`, finished charging sessions are imported
 hourly and matching steps are labelled `car`. The login can also control the
-charger, although this program only reads. Keep `config.json` private.
+charger, although this program only reads. `secrets.json` sits next to
+`config.json`, uses the same format and should only be readable by this program.
 
 ```json
 {"zaptec": {"username": "you@example.com", "password": "..."}}
@@ -54,6 +55,8 @@ The car is expected on one phase. Change `car.phase` or `car.min_amps` if needed
 - Two loads switching within about 30 seconds of each other may be seen as one.
 - `var` in the report is reactive power. A high value suggests a motor or
   compressor; near zero suggests a heater.
+- While solar is exporting, the currents have no direction, so on/off detection
+  is paused. Alerts and motor starts still work.
 - Steps marked `solar` or `unknown` may be caused or hidden by the solar panels.
 - FusionSolar data is missing from about May to September 2026 (failed dongle).
   Treat that period as unknown if older history is ever imported.
