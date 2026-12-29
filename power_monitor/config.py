@@ -1,0 +1,43 @@
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+DEFAULTS = {
+    "base_url": "http://localhost:9080",
+    "database": "data/power.db",
+    "history_start": "2026-12-28T00:00:00Z",
+    "latitude": 59.3,
+    "longitude": 18.1,
+    "power_poll_seconds": 30,
+    "other_poll_seconds": 300,
+    "gap_seconds": 60,
+    "step_amps": 1.0,
+    "max_run_hours": 24,
+    "motor_var": 500,
+    "alerts": {
+        "no_data_seconds": 180,
+        "heatpump_stale_seconds": 1200,
+        "high_amps": 20.0,
+        "high_seconds": 300,
+        "fuse_amps": 25.0,
+        "fuse_seconds": 60,
+        "motor_starts_per_hour": 6,
+        "motor_short_run_seconds": 120,
+    },
+    "ntfy": {"url": "", "topic": "power-monitor", "token": ""},
+}
+
+
+def load(path=None):
+    """Defaults, overridden by config.json when it exists."""
+    sections = ("alerts", "ntfy")
+    config = {**DEFAULTS, **{s: dict(DEFAULTS[s]) for s in sections}}
+    path = Path(path) if path else ROOT / "config.json"
+    if path.exists():
+        user = json.loads(path.read_text(encoding="utf-8"))
+        for section in sections:
+            config[section].update(user.pop(section, {}))
+        config.update(user)
+    config["database"] = str(ROOT / config["database"])
+    return config

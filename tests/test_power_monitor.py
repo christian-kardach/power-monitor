@@ -1,0 +1,171 @@
+import random
+import unittest
+
+from power_monitor import alerts, collect, config, detect, notify, store
+from power_monitor.timeutil import sun_elevation, to_ms
+
+START = to_ms("2026-12-28T21:00:00+01:00")
+
+
+def reading(second, l1=1.0, l2=1.0, l3=1.0, production=0, reactive=0):
+    return {"ts": START + second * 1000, "power": 230 * (l1 + l2 + l3),
+            "l1": l1, "l2": l2, "l3": l3, "power_production": production,
+            "power_reactive": reactive}
+
+
+class DetectTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+
+    def detect(self, readings):
+        steps = detect.find_steps(readings, self.config)
+        return (steps, *detect.pair_runs(steps, self.config))
+
+    def test_finds_cycling_load_and_overlapping_three_phase_load(self):
+        noise = random.Random(1)
+        readings = []
+        for s in range(0, 7200, 10):
+            cycling = 2.2 if s % 900 >= 600 else 0
+            heater = 4.4 if 2000 <= s < 3400 else 0
+            readings.append(reading(
+                s, *(1 + heater + extra + noise.uniform(-0.1, 0.1) for extra in (cycling, 0, 0))))
+        _, runs, unmatched = self.detect(readings)
+        patterns = detect.group_runs(runs, self.config)
+        self.assertEqual([p.phases for p in patterns], ["L1", "L1+L2+L3"])
+        self.assertEqual(len(patterns[0].runs), 7)
+        self.assertEqual(set(patterns[0].start_intervals), {900.0})
+        self.assertEqual(patterns[1].runs[0].seconds, 1400)
+        self.assertEqual(len(unmatched), 1)
+
+    def test_motor_shows_reactive_power(self):
+        readings = [reading(s, *([5.0] * 3 if 200 <= s < 500 else [1.0] * 3),
+                            reactive=1800 if 200 <= s < 500 else 0) for s in range(0, 800, 10)]
+        _, runs, _ = self.detect(readings)
+        self.assertEqual([r.reactive for r in runs], [1800])
+
+    def test_gap_is_not_a_step(self):
+        readings = [reading(s, l1=5) for s in range(0, 300, 10)]
+        readings += [reading(s, l1=1) for s in range(600, 900, 10)]
+        self.assertEqual(self.detect(readings)[0], [])
+        self.assertEqual(len(detect.find_gaps(readings, 60)), 1)
+
+    def test_run_is_not_paired_across_a_gap(self):
+        readings = [reading(s, l1=1 if s < 100 else 5) for s in range(0, 300, 10)]
+        readings += [reading(s, l1=5 if s < 700 else 1) for s in range(600, 900, 10)]
+        steps, runs, unmatched = self.detect(readings)
+        self.assertEqual((len(steps), len(runs), len(unmatched)), (2, 0, 2))
+
+    def test_single_odd_reading_and_nulls_are_ignored(self):
+        readings = [reading(s) for s in range(0, 600, 10)]
+        readings[30]["l2"] = 15
+        readings[45]["l1"] = None
+        self.assertEqual(self.detect(readings)[0], [])
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.db = store.connect(":memory:")
+
+    def test_repeat_fills_and_revises_but_never_blanks(self):
+        for value in (None, 1.5, None, 2.0):
+            store.upsert(self.db, "solar", [{"ts": 1, "power_kw": value}])
+        self.assertEqual([tuple(r) for r in self.db.execute("SELECT * FROM solar")], [(1, 2.0)])
+
+    def test_paging_resumes_and_skips_failed_inverter_reads(self):
+        ok = {"active_power_w": 5, "battery_power_w": None, "status": "on"}
+        data = [
+            {"timestamp": f"2026-12-28T22:00:{s:02}Z", "success": s != 20, "error": None, **ok}
+            for s in (10, 20, 30)
+        ]
+        calls = []
+
+        def fetch(base, endpoint, since):
+            calls.append(since)
+            return [r for r in data if to_ms(r["timestamp"]) > since][:2]
+
+        self.assertEqual(collect.sync_source(self.db, self.config, "inverter", fetch), 3)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM inverter").fetchone()[0], 2)
+        calls.clear()
+        self.assertEqual(collect.sync_source(self.db, self.config, "inverter", fetch), 0)
+        self.assertEqual(calls, [to_ms("2026-12-28T22:00:30Z")])
+
+
+class AlertTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.db = store.connect(":memory:")
+
+    def test_high_current_opens_once_and_clears(self):
+        store.upsert(self.db, "power", [reading(s, l2=21) for s in range(0, 301, 10)])
+        now = START + 300_000
+        opened, _ = alerts.update(self.db, self.config, now)
+        self.assertEqual(len(opened), 1)
+        self.assertIn("L2 at or above 20 A", opened[0])
+        self.assertIn("importing", opened[0])
+        self.assertEqual(alerts.update(self.db, self.config, now), ([], []))
+        store.upsert(self.db, "power", [reading(310)])
+        self.assertEqual(
+            alerts.update(self.db, self.config, now + 10_000), ([], ["high-current-L2"]))
+
+    def motor(self, period, run_time):
+        store.upsert(self.db, "power", [
+            reading(s, reactive=1800 if s % period >= period - run_time else 0)
+            for s in range(0, 3601, 10)])
+        return alerts.check(self.db, self.config, START + 3_600_000)
+
+    def test_frequent_short_motor_runs_raise_an_alert(self):
+        active = self.motor(period=200, run_time=10)
+        self.assertIn("started 18 times", active["motor-short-cycling"])
+
+    def test_normal_motor_runs_do_not(self):
+        self.assertEqual(self.motor(period=1200, run_time=600), {})
+
+    def test_short_peak_is_ignored_and_missing_data_is_reported(self):
+        store.upsert(self.db, "power",
+                     [reading(s, l1=24 if s > 200 else 5) for s in range(0, 301, 10)])
+        self.assertEqual(alerts.check(self.db, self.config, START + 300_000), {})
+        self.assertIn("no-power-data", alerts.check(self.db, self.config, START + 600_000))
+
+
+class NotifyTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.db = store.connect(":memory:")
+
+    def waiting(self):
+        return self.db.execute("SELECT COUNT(*) FROM notification").fetchone()[0]
+
+    def test_off_by_default(self):
+        alerts.update(self.db, self.config, START)
+        self.assertEqual(self.waiting(), 0)
+
+    def test_messages_wait_for_the_server_and_are_sent_once(self):
+        self.config["ntfy"]["url"] = "http://ntfy.invalid"
+        sent = []
+
+        def down(*args):
+            raise ConnectionRefusedError("down")
+
+        def up(config, title, *rest):
+            sent.append(title)
+
+        alerts.update(self.db, self.config, START)
+        self.assertIn("down", notify.deliver(self.db, self.config, down))
+        store.upsert(self.db, "power", [reading(60)])
+        alerts.update(self.db, self.config, START + 60_000)
+        self.assertEqual(self.waiting(), 2)
+        self.assertIsNone(notify.deliver(self.db, self.config, up))
+        self.assertIsNone(notify.deliver(self.db, self.config, up))
+        self.assertEqual(sent, ["Power data stopped", "Resolved: Power data stopped"])
+
+
+class SunTest(unittest.TestCase):
+    def test_sun_elevation(self):
+        self.assertAlmostEqual(sun_elevation(to_ms("2026-12-21T10:50:00Z"), 60.0, 18.0), 6.7, delta=1)
+        self.assertAlmostEqual(sun_elevation(to_ms("2026-06-21T10:50:00Z"), 60.0, 18.0), 53.5, delta=1)
+        self.assertLess(sun_elevation(to_ms("2026-12-28T20:00:00Z"), 60.0, 18.0), -20)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,51 @@
+# Power monitor
+
+Copies household power, heat pump, room and solar data from the Pi into a local
+SQLite database, finds appliances switching on and off, and raises early alerts.
+
+Needs Python 3.9 or newer and no extra packages.
+
+```
+py -3.11 -m power_monitor sync                       # fetch new data once
+py -3.11 -m power_monitor run                        # keep fetching and checking alerts
+py -3.11 -m power_monitor report --hours 24 --steps  # repeating loads, gaps, alerts
+py -3.11 -m power_monitor test-notify                # send a test notification
+py -3.11 -m unittest discover tests
+```
+
+Data is stored in `data/power.db`. To change a setting from
+`power_monitor/config.py`, put it in a `config.json` in this folder. Set at least
+`base_url` when the APIs run on another machine. `config.json` is not in Git.
+
+```json
+{"base_url": "http://my-pi:9080", "alerts": {"high_amps": 18}}
+```
+
+## Phone notifications
+
+Notifications go to an ntfy server and are off until `config.json` has a URL.
+Turn them on in one place only, or every alert arrives twice.
+
+```json
+{"ntfy": {"url": "http://ntfy.example:8000", "topic": "power-monitor"}}
+```
+
+Add `"token"` if the server needs a login. In the ntfy app, subscribe to the
+topic on that server. Unsent messages are kept until the server is back.
+
+## Good to know
+
+- Missing values are stored as NULL, never 0. A load is never matched across a
+  gap of more than 60 seconds.
+- Loads that change gradually, such as an inverter heat pump, produce few clear
+  steps and are mostly missed. So are loads shorter than about 20 seconds.
+- Two loads switching within about 30 seconds of each other may be seen as one.
+- `var` in the report is reactive power. A high value suggests a motor or
+  compressor; near zero suggests a heater.
+- Steps marked `solar` or `unknown` may be caused or hidden by the solar panels.
+- FusionSolar data is missing from about May to September 2026 (failed dongle).
+  Treat that period as unknown if older history is ever imported.
+- The `motor-short-cycling` alert means a motor or compressor started at least 6
+  times in an hour, with typical runs of 2 minutes or less.
+- Alerts are printed, stored in the `alert` table and sent to ntfy if it is on.
+- If the machine running this goes down, no alert is sent.

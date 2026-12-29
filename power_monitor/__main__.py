@@ -1,0 +1,147 @@
+import argparse
+import time
+from statistics import median
+
+from . import __version__, alerts, collect, config as configuration, detect, notify, store
+from .timeutil import local
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def log(message):
+    print(f"{local(now_ms())}  {message}", flush=True)
+
+
+def duration(seconds):
+    minutes, seconds = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02}m" if hours else f"{minutes}m{seconds:02}s"
+
+
+def check_alerts(db, config):
+    opened, cleared = alerts.update(db, config, now_ms())
+    for message in opened:
+        log(f"ALERT  {message}")
+    for key in cleared:
+        log(f"cleared  {key}")
+    return notify.deliver(db, config)
+
+
+def command_sync(db, config, args):
+    counts, errors = collect.sync(db, config)
+    for source, count in counts.items():
+        print(f"{source:13} {count} records read")
+    for source, error in errors.items():
+        print(f"{source:13} FAILED  {error}")
+    error = check_alerts(db, config)
+    if error:
+        print(f"ntfy          FAILED  {error}")
+    return 1 if errors else 0
+
+
+def command_run(db, config, args):
+    log(f"Version {__version__}. Collecting. Press Ctrl+C to stop.")
+    failing = {}
+    next_full = 0
+    while True:
+        full = time.monotonic() >= next_full
+        if full:
+            next_full = time.monotonic() + config["other_poll_seconds"]
+        counts, errors = collect.sync(db, config, collect.SOURCES if full else ["power"])
+        error = check_alerts(db, config)
+        if error:
+            errors["ntfy"] = error
+        elif notify.enabled(config):
+            counts["ntfy"] = 0
+        for source, error in errors.items():
+            if source not in failing:
+                log(f"{source}: {error}")
+            failing[source] = error
+        for source in counts:
+            if failing.pop(source, None):
+                log(f"{source}: working again")
+        time.sleep(config["power_poll_seconds"])
+
+
+def command_test_notify(db, config, args):
+    if not notify.enabled(config):
+        print("ntfy is off. Set ntfy.url in config.json.")
+        return 1
+    notify.send(config, "Power monitor test", "Notifications are working.", 3, "electric_plug")
+    print(f"Sent to {config['ntfy']['url']}, topic {config['ntfy']['topic']}")
+    return 0
+
+
+def command_report(db, config, args):
+    since = now_ms() - int(args.hours * 3_600_000)
+    readings = detect.load_readings(db, since)
+    if not readings:
+        print("No readings in this period. Run 'sync' first.")
+        return 1
+
+    print(f"{len(readings)} readings, {local(readings[0]['ts'])} to {local(readings[-1]['ts'])}")
+    for start, end in detect.find_gaps(readings, config["gap_seconds"]):
+        print(f"  missing data: {local(start)} to {local(end)} ({duration((end - start) / 1000)})")
+
+    steps = detect.find_steps(readings, config)
+    detect.mark_solar(db, steps, config)
+    runs, unmatched = detect.pair_runs(steps, config)
+
+    print(f"\nRepeating loads ({len(steps)} on/off steps, {len(runs)} complete runs, "
+          f"{len(unmatched)} steps without a match)")
+    print(f"  {'phases':10} {'watts':>6} {'var':>6}  {'amps L1/L2/L3':16} {'runs':>4}  "
+          f"{'run time':>9}  {'starts every':>12}  range")
+    for pattern in detect.group_runs(runs, config):
+        l1, l2, l3 = pattern.amps
+        intervals = pattern.start_intervals
+        every = duration(median(intervals)) if intervals else "-"
+        spread = f"{duration(min(intervals))} to {duration(max(intervals))}" if intervals else ""
+        print(f"  {pattern.phases:10} {pattern.watts:6.0f} {pattern.reactive:6.0f}  {f'{l1:.1f}/{l2:.1f}/{l3:.1f}':16} "
+              f"{len(pattern.runs):4}  {duration(median(r.seconds for r in pattern.runs)):>9}  "
+              f"{every:>12}  {spread}")
+
+    if args.steps:
+        print("\nSteps")
+        lonely = {id(s) for s in unmatched}
+        for s in steps:
+            amps = "/".join(f"{a:+.1f}" for a in s.amps)
+            note = "  no match" if id(s) in lonely else ""
+            print(f"  {local(s.ts)}  {'on ' if s.is_on else 'off'} {s.watts:+6.0f} W  "
+                  f"{amps:16}  {s.solar}{note}")
+
+    open_alerts = db.execute("SELECT * FROM alert WHERE closed_ts IS NULL").fetchall()
+    print(f"\nOpen alerts: {len(open_alerts)}")
+    for alert in open_alerts:
+        print(f"  since {local(alert['opened_ts'])}  {alert['message']}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="power_monitor")
+    parser.add_argument("--config", help="path to a config file (default: config.json)")
+    parser.add_argument("--version", action="version", version=__version__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("sync", help="fetch new data once").set_defaults(run=command_sync)
+    commands.add_parser("run", help="keep fetching and checking").set_defaults(run=command_run)
+    commands.add_parser("test-notify", help="send a test notification").set_defaults(
+        run=command_test_notify)
+    report = commands.add_parser("report", help="show repeating loads, gaps and alerts")
+    report.add_argument("--hours", type=float, default=24)
+    report.add_argument("--steps", action="store_true", help="list every on/off step")
+    report.set_defaults(run=command_report)
+    args = parser.parse_args()
+
+    config = configuration.load(args.config)
+    db = store.connect(config["database"])
+    try:
+        return args.run(db, config, args)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
