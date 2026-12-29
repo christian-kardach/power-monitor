@@ -55,6 +55,13 @@ data saw, and matching loads get the appliance's name in the report (with `?`
 after a single match). Set `appliances` or `web_port` (0 turns the page off) in
 `config.json`. The page has no login, so keep it on your home network.
 
+## Backup
+
+`deploy/backup.py` copies the databases, web code and settings from the Pi to
+another machine every night (cron), keeps 30 copies and reports failures to ntfy.
+Files the user cannot read, such as `secrets.json`, are not included.
+`backup.py --verify` checks the newest copy.
+
 ## Good to know
 
 - Missing values are stored as NULL, never 0. A load is never matched across a
