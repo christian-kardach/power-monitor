@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS car_energy (
     session_id TEXT, ts INTEGER, from_ts INTEGER, kwh REAL,
     PRIMARY KEY (session_id, ts)
 );
+CREATE TABLE IF NOT EXISTS mark (
+    id INTEGER PRIMARY KEY,
+    ts INTEGER NOT NULL, appliance TEXT NOT NULL, action TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync (
     source TEXT PRIMARY KEY,
     last_ts INTEGER NOT NULL

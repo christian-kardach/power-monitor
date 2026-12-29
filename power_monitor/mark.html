@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Mark appliance</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #12121f; color: #eee; margin: 0 auto; padding: 12px; max-width: 520px; }
+  h1 { font-size: 1.2em; }
+  h2 { font-size: 1em; margin: 18px 0 6px; }
+  .buttons { display: flex; gap: 8px; }
+  button { font-size: 1.1em; border: 0; border-radius: 10px; color: #fff; padding: 16px; }
+  .on, .off { flex: 1; }
+  .on { background: #2e7d4f; }
+  .off { background: #8a3b3b; }
+  button:active { filter: brightness(1.5); }
+  li { list-style: none; border-top: 1px solid #333; padding: 8px 0; display: flex; justify-content: space-between; gap: 8px; }
+  ul { padding: 0; }
+  small { color: #aaa; display: block; }
+  .remove { background: #333; font-size: 0.9em; padding: 8px 12px; }
+  #status { min-height: 1.4em; color: #ffd700; }
+</style>
+</head>
+<body>
+<h1>What just started or stopped?</h1>
+<p><small>Press as soon as you hear it. The result shows after about a minute.</small></p>
+<div id="status"></div>
+<div id="appliances"></div>
+<h2>Latest presses</h2>
+<ul id="marks"></ul>
+<script>
+  const status = document.getElementById('status');
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function show(data) {
+    const appliances = document.getElementById('appliances');
+    if (!appliances.children.length) {
+      for (const name of data.appliances) {
+        const buttons = element('div', '', 'buttons');
+        for (const [action, label] of [['on', 'Started'], ['off', 'Stopped']]) {
+          const button = element('button', label, action);
+          button.onclick = () => send('/marks', { appliance: name, action }, `Saved: ${name} ${label.toLowerCase()}`);
+          buttons.append(button);
+        }
+        appliances.append(element('h2', name), buttons);
+      }
+    }
+    document.getElementById('marks').replaceChildren(...data.marks.map((mark) => {
+      const item = element('li');
+      const text = element('div', `${new Date(mark.ts).toLocaleTimeString('sv-SE')} · ${mark.appliance} `
+        + (mark.action === 'on' ? 'started' : 'stopped'));
+      text.append(element('small', mark.seen));
+      const remove = element('button', 'Undo', 'remove');
+      remove.onclick = () => confirm('Remove this press?') && send('/remove', { id: mark.id }, 'Removed');
+      item.append(text, remove);
+      return item;
+    }));
+  }
+
+  async function send(path, body, message) {
+    try {
+      const options = body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+      const response = await fetch(path, options);
+      if (!response.ok) throw new Error(response.status);
+      show(await response.json());
+      if (message) {
+        status.textContent = message;
+        navigator.vibrate?.(60);
+      }
+    } catch (error) {
+      status.textContent = body ? 'NOT saved, try again' : 'Cannot reach the Pi';
+    }
+  }
+
+  send('/marks');
+  setInterval(() => document.hidden || send('/marks'), 10000);
+</script>
+</body>
+</html>

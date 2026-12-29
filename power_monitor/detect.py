@@ -66,8 +66,13 @@ class Pattern:
 
     @property
     def label(self):
-        labelled = [r.label for r in self.runs if r.label]
-        return labelled[0] if len(labelled) > len(self.runs) / 2 else ""
+        labels = [r.label for r in self.runs if r.label]
+        pressed = [name for name in labels if name != "car"]
+        if pressed:
+            # A single matching press may be a coincidence, so it gets a question mark.
+            name = max(set(pressed), key=pressed.count)
+            return name if pressed.count(name) > 1 else f"{name}?"
+        return "car" if len(labels) > len(self.runs) / 2 else ""
 
     @property
     def phases(self):

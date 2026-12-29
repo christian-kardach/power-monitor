@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from statistics import median
 
-from . import detect, zaptec
+from . import detect, marks, zaptec
 
 
 @dataclass
@@ -25,6 +25,9 @@ def analyse(db, config, since):
     steps = detect.find_steps(readings, config)
     detect.mark_solar(db, steps, config)
     zaptec.mark_car(db, steps, config)
+    # A database opened read-only may not have the table yet.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'mark'").fetchone():
+        marks.label_steps(db, steps)
     runs, unmatched = detect.pair_runs(steps, config)
     # Runs recorded while solar was producing may be caused by the panels.
     clear = [r for r in runs if "solar" not in (r.on.solar, r.off.solar)]

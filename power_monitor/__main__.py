@@ -3,7 +3,7 @@ import json
 import time
 from statistics import median
 
-from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, store
+from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, store, web
 from .timeutil import local
 
 
@@ -44,6 +44,12 @@ def command_sync(db, config, args):
 
 def command_run(db, config, args):
     log(f"Version {__version__}. Collecting. Press Ctrl+C to stop.")
+    if config["web_port"]:
+        try:
+            web.start(config)
+            log(f"Phone page on port {config['web_port']}")
+        except OSError as error:
+            log(f"Phone page not started: {error}")
     failing = {}
     next_full = 0
     while True:

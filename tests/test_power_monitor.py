@@ -1,10 +1,13 @@
 import json
 import random
 import tempfile
+import threading
+import urllib.error
+import urllib.request
 import unittest
 from pathlib import Path
 
-from power_monitor import alerts, analysis, collect, config, detect, notify, store, zaptec
+from power_monitor import alerts, analysis, collect, config, detect, marks, notify, store, web, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -241,6 +244,58 @@ class SummaryTest(unittest.TestCase):
             db.close()
         self.assertEqual([(p["phases"], p["runs"]) for p in result["patterns"]], [("L1", 3)])
         self.assertEqual(result["motor"], {"starts": 0, "run_seconds": None})
+
+
+class MarkTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.db = store.connect(":memory:")
+        store.upsert(self.db, "power",
+                     [reading(s, l1=8 if s >= 300 else 1) for s in range(0, 600, 10)])
+
+    def press(self, second, action="on"):
+        marks.add(self.db, self.config, "Sauna", action, START + second * 1000)
+        return marks.recent(self.db, self.config, START + 900_000)[0]["seen"]
+
+    def test_press_shortly_after_a_step_is_matched(self):
+        self.assertEqual(self.press(320), "Seen: +1.6 kW (L1 +7.0 A)")
+        steps = detect.find_steps(detect.load_readings(self.db), self.config)
+        marks.label_steps(self.db, steps)
+        self.assertEqual([s.label for s in steps], ["Sauna"])
+
+    def test_wrong_direction_or_time_is_not_matched(self):
+        self.assertEqual(self.press(320, "off"), "No clear change seen")
+        self.assertEqual(self.press(500), "No clear change seen")
+
+    def test_unknown_appliance_is_refused(self):
+        with self.assertRaises(ValueError):
+            marks.add(self.db, self.config, "<script>", "on", START)
+
+    def test_web_page_saves_and_removes_presses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = {**self.config, "database": str(Path(folder, "p.db")), "web_port": 0}
+            server = web.make_server(settings, "127.0.0.1")
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+
+            def call(path, body=None, kind="application/json"):
+                data = json.dumps(body).encode() if body else None
+                request = urllib.request.Request(base + path, data, {"Content-Type": kind})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    return response.read()
+
+            try:
+                self.assertIn(b"Started", call("/"))
+                saved = json.loads(call("/marks", {"appliance": "Sauna", "action": "on"}))
+                self.assertEqual(len(saved["marks"]), 1)
+                with self.assertRaises(urllib.error.HTTPError) as refused:
+                    call("/marks", {"appliance": "Sauna", "action": "on"}, "text/plain")
+                self.assertEqual(refused.exception.code, 415)
+                left = json.loads(call("/remove", {"id": saved["marks"][0]["id"]}))
+                self.assertEqual(left["marks"], [])
+            finally:
+                server.shutdown()
+                server.server_close()
 
 
 class SunTest(unittest.TestCase):

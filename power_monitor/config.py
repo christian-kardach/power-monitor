@@ -14,6 +14,10 @@ DEFAULTS = {
     "gap_seconds": 60,
     "step_amps": 1.0,
     "max_run_hours": 24,
+    "web_port": 9081,
+    "appliances": [
+        "Thermia compressor", "CTC heat pump", "Water heater", "Sauna", "Car charger", "Other",
+    ],
     "motor_var": 500,
     "alerts": {
         "no_data_seconds": 180,

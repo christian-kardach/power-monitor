@@ -47,6 +47,14 @@ charger, although this program only reads. `secrets.json` sits next to
 
 The car is expected on one phase. Change `car.phase` or `car.min_amps` if needed.
 
+## Marking appliances from a phone
+
+`run` also serves a page on port 9081 with **Started** and **Stopped** buttons.
+Press when you hear or see an appliance change. The page shows what the power
+data saw, and matching loads get the appliance's name in the report (with `?`
+after a single match). Set `appliances` or `web_port` (0 turns the page off) in
+`config.json`. The page has no login, so keep it on your home network.
+
 ## Good to know
 
 - Missing values are stored as NULL, never 0. A load is never matched across a
