@@ -74,6 +74,12 @@ def connect(path):
     return db
 
 
+def connect_readonly(path):
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    db.row_factory = sqlite3.Row
+    return db
+
+
 def upsert(db, table, rows):
     """Insert rows. A repeated row may revise or fill in values, but never blank them."""
     if not rows:

@@ -9,6 +9,7 @@ Needs Python 3.9 or newer and no extra packages.
 py -3.11 -m power_monitor sync                       # fetch new data once
 py -3.11 -m power_monitor run                        # keep fetching and checking alerts
 py -3.11 -m power_monitor report --hours 24 --steps  # repeating loads, gaps, alerts
+py -3.11 -m power_monitor summary --hours 24         # the same findings as JSON
 py -3.11 -m power_monitor test-notify                # send a test notification
 py -3.11 -m unittest discover tests
 ```

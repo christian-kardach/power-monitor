@@ -1,8 +1,9 @@
 import argparse
+import json
 import time
 from statistics import median
 
-from . import __version__, alerts, collect, config as configuration, detect, notify, store, zaptec
+from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, store
 from .timeutil import local
 
 
@@ -74,9 +75,16 @@ def command_test_notify(db, config, args):
     return 0
 
 
+def command_summary(db, config, args):
+    since = now_ms() - int(args.hours * 3_600_000)
+    print(json.dumps(analysis.summary(db, config, since)))
+    return 0
+
+
 def command_report(db, config, args):
     since = now_ms() - int(args.hours * 3_600_000)
-    readings = detect.load_readings(db, since)
+    found = analysis.analyse(db, config, since)
+    readings = found.readings
     if not readings:
         print("No readings in this period. Run 'sync' first.")
         return 1
@@ -85,23 +93,18 @@ def command_report(db, config, args):
     for start, end in detect.find_gaps(readings, config["gap_seconds"]):
         print(f"  missing data: {local(start)} to {local(end)} ({duration((end - start) / 1000)})")
 
-    steps = detect.find_steps(readings, config)
-    detect.mark_solar(db, steps, config)
-    zaptec.mark_car(db, steps, config)
-    runs, unmatched = detect.pair_runs(steps, config)
+    steps, runs, unmatched = found.steps, found.runs, found.unmatched
+    if found.exporting:
+        print(f"  {found.exporting} readings skipped for on/off detection while exporting solar")
+    clear = sum(len(p.runs) for p in found.patterns)
 
-    exporting = sum((r["power_production"] or 0) > 0 for r in readings)
-    if exporting:
-        print(f"  {exporting} readings skipped for on/off detection while exporting solar")
-    clear = [r for r in runs if "solar" not in (r.on.solar, r.off.solar)]
-
-    print(f"\nRepeating loads ({len(steps)} on/off steps, {len(clear)} complete runs, "
+    print(f"\nRepeating loads ({len(steps)} on/off steps, {clear} complete runs, "
           f"{len(unmatched)} steps without a match)")
-    if len(clear) < len(runs):
-        print(f"  {len(runs) - len(clear)} runs left out because solar was producing")
+    if clear < len(runs):
+        print(f"  {len(runs) - clear} runs left out because solar was producing")
     print(f"  {'phases':10} {'watts':>6} {'var':>6}  {'amps L1/L2/L3':16} {'runs':>4}  "
           f"{'run time':>9}  {'starts every':>12}  range")
-    for pattern in detect.group_runs(clear, config):
+    for pattern in found.patterns:
         l1, l2, l3 = pattern.amps
         intervals = pattern.start_intervals
         every = duration(median(intervals)) if intervals else "-"
@@ -121,14 +124,12 @@ def command_report(db, config, args):
             print(f"  {local(s.ts)}  {'on ' if s.is_on else 'off'} {s.watts:+6.0f} W  "
                   f"{amps:16}  {s.solar}{note}")
 
-    motor = detect.motor_runs(readings, config)
+    motor = found.motor
     if motor:
         print(f"\nMotor starts (from reactive power, also works with solar): {len(motor)}, "
               f"typical run {duration(median(s for _, s in motor))}")
 
-    charging = db.execute(
-        "SELECT MIN(from_ts) AS start, MAX(ts) AS end, SUM(kwh) AS kwh FROM car_energy "
-        "WHERE ts >= ? GROUP BY session_id ORDER BY start", (since,)).fetchall()
+    charging = found.charging
     if charging:
         print("\nCar charging (from Zaptec, times to the nearest hour or so)")
         for c in charging:
@@ -154,10 +155,14 @@ def main():
     report.add_argument("--hours", type=float, default=24)
     report.add_argument("--steps", action="store_true", help="list every on/off step")
     report.set_defaults(run=command_report)
+    summary = commands.add_parser("summary", help="print the findings as JSON (read-only)")
+    summary.add_argument("--hours", type=float, default=24)
+    summary.set_defaults(run=command_summary)
     args = parser.parse_args()
 
     config = configuration.load(args.config)
-    db = store.connect(config["database"])
+    read_only = args.run is command_summary
+    db = (store.connect_readonly if read_only else store.connect)(config["database"])
     try:
         return args.run(db, config, args)
     except KeyboardInterrupt:

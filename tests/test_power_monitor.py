@@ -1,9 +1,10 @@
+import json
 import random
 import tempfile
 import unittest
 from pathlib import Path
 
-from power_monitor import alerts, collect, config, detect, notify, store, zaptec
+from power_monitor import alerts, analysis, collect, config, detect, notify, store, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -223,6 +224,23 @@ class ZaptecTest(unittest.TestCase):
             (during - 4 * 3_600_000, (14.5, 0, 0)))]
         zaptec.mark_car(self.db, steps, self.config)
         self.assertEqual([s.label for s in steps], ["car", "", "", ""])
+
+
+class SummaryTest(unittest.TestCase):
+    def test_summary_is_plain_data_from_a_read_only_database(self):
+        settings = config.load("does-not-exist.json")
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder, "power.db"))
+            db = store.connect(path)
+            with db:
+                store.upsert(db, "power", [
+                    reading(s, l1=8 if 100 <= s % 600 < 300 else 1) for s in range(0, 1800, 10)])
+            db.close()
+            db = store.connect_readonly(path)
+            result = json.loads(json.dumps(analysis.summary(db, settings, START)))
+            db.close()
+        self.assertEqual([(p["phases"], p["runs"]) for p in result["patterns"]], [("L1", 3)])
+        self.assertEqual(result["motor"], {"starts": 0, "run_seconds": None})
 
 
 class SunTest(unittest.TestCase):

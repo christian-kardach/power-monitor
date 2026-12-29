@@ -1,0 +1,63 @@
+"""One analysis shared by the text report and the JSON summary, so they always agree."""
+from dataclasses import dataclass
+from statistics import median
+
+from . import detect, zaptec
+
+
+@dataclass
+class Analysis:
+    readings: list
+    steps: list
+    runs: list
+    unmatched: list
+    patterns: list
+    motor: list
+    charging: list
+
+    @property
+    def exporting(self):
+        return sum((r["power_production"] or 0) > 0 for r in self.readings)
+
+
+def analyse(db, config, since):
+    readings = detect.load_readings(db, since)
+    steps = detect.find_steps(readings, config)
+    detect.mark_solar(db, steps, config)
+    zaptec.mark_car(db, steps, config)
+    runs, unmatched = detect.pair_runs(steps, config)
+    # Runs recorded while solar was producing may be caused by the panels.
+    clear = [r for r in runs if "solar" not in (r.on.solar, r.off.solar)]
+    charging = db.execute(
+        "SELECT MIN(from_ts) AS start, MAX(ts) AS end, SUM(kwh) AS kwh FROM car_energy "
+        "WHERE ts >= ? GROUP BY session_id ORDER BY start", (since,)).fetchall()
+    return Analysis(readings, steps, runs, unmatched, detect.group_runs(clear, config),
+                    detect.motor_runs(readings, config), charging)
+
+
+def summary(db, config, since):
+    """The analysis and recent alerts as plain data, for other programs."""
+    found = analyse(db, config, since)
+    patterns = [{
+        "phases": p.phases,
+        "watts": p.watts,
+        "reactive": p.reactive,
+        "label": p.label,
+        "runs": len(p.runs),
+        "run_seconds": median(r.seconds for r in p.runs),
+        "every_seconds": median(p.start_intervals) if p.start_intervals else None,
+        "last_ts": max(r.off.ts for r in p.runs),
+    } for p in found.patterns]
+    alerts = db.execute(
+        "SELECT opened_ts, closed_ts, message FROM alert "
+        "ORDER BY closed_ts IS NOT NULL, opened_ts DESC LIMIT 8")
+    return {
+        "patterns": patterns,
+        "alerts": [dict(a) for a in alerts],
+        "motor": {
+            "starts": len(found.motor),
+            "run_seconds": median(s for _, s in found.motor) if found.motor else None,
+        },
+        "charging": [dict(c) for c in found.charging],
+        "exporting_readings": found.exporting,
+    }
