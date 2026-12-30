@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from statistics import median
 
-from . import detect, marks, plugs, zaptec
+from . import costs, detect, marks, plugs, zaptec
 
 
 @dataclass
@@ -38,7 +38,7 @@ def analyse(db, config, since):
                     detect.motor_runs(readings, config), charging)
 
 
-def summary(db, config, since):
+def summary(db, config, since, now=None):
     """The analysis and recent alerts as plain data, for other programs."""
     found = analyse(db, config, since)
     patterns = [{
@@ -59,6 +59,9 @@ def summary(db, config, since):
     return {
         "patterns": patterns,
         "plugs": plugs.history(db, since) if has_plugs else [],
+        # The newest reading stands in for "now" when none is given.
+        "costs": costs.summary(db, config, now or found.readings[-1]["ts"])
+        if has_plugs and found.readings else None,
         "alerts": [dict(a) for a in alerts],
         "motor": {
             "starts": len(found.motor),

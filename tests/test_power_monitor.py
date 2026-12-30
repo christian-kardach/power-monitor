@@ -7,7 +7,7 @@ import urllib.request
 import unittest
 from pathlib import Path
 
-from power_monitor import alerts, analysis, collect, config, detect, marks, notify, plugs, store, web, zaptec
+from power_monitor import alerts, analysis, collect, config, costs, detect, marks, notify, plugs, store, web, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -353,6 +353,26 @@ class PlugTest(unittest.TestCase):
             if minute == 120:
                 self.assertEqual(active, set())
         self.assertEqual(active, {"plug-idle-Freezer"})
+
+
+class CostTest(unittest.TestCase):
+    def test_loads_are_priced_and_the_rest_adds_up(self):
+        settings = config.load("does-not-exist.json")
+        db = store.connect(":memory:")
+        start, end = costs.day_range(START, 0)
+        # One hour: the Thermia runs for half of it, at 2 kr per kWh.
+        store.upsert(db, "power", [
+            {"ts": start + s * 1000, "power": 4000, "power_reactive": 1800 if s < 1800 else 0,
+             "l1": 5, "l2": 5, "l3": 5, "consumption_today": s / 900, "cost_today": s / 450}
+            for s in range(0, 3601, 10)])
+        found = costs.day(db, settings, start, end)
+        thermia = found["loads"]["Thermia heat pump"]
+        self.assertAlmostEqual(thermia["kwh"], 1.9, places=2)
+        self.assertAlmostEqual(thermia["cost"], 3.8, places=1)
+        self.assertEqual(found["bought"], {"kwh": 4.0, "cost": 8.0})
+        self.assertAlmostEqual(found["rest"]["kwh"], 2.1, places=2)
+        table = costs.summary(db, settings, start + 3_600_000)
+        self.assertIsNone(table["total"]["yesterday"])
 
 
 class SunTest(unittest.TestCase):

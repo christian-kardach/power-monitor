@@ -15,6 +15,12 @@ DEFAULTS = {
     "step_amps": 1.0,
     "max_run_hours": 24,
     "web_port": 9081,
+    # Estimates used for the cost table
+    "costs": {
+        "thermia_watts": 3800,
+        "ctc_watts_by_rps": [[30, 600], [45, 700], [55, 850], [75, 3000]],
+        "heater_watts": [450, 750], "heater_phase": "l1",
+    },
     "deconz": {"url": "http://127.0.0.1", "api_key": ""},
     "watch_plugs": {"Freezer": {"max_idle_hours": 6}, "Fridge": {"max_idle_hours": 6}},
     "appliances": [
@@ -43,7 +49,7 @@ def load(path=None):
     Keep passwords in secrets.json. A program that may not read it still gets
     all other settings.
     """
-    sections = ("alerts", "ntfy", "zaptec", "car", "deconz")
+    sections = ("alerts", "ntfy", "zaptec", "car", "deconz", "costs")
     config = {**DEFAULTS, **{s: dict(DEFAULTS[s]) for s in sections}}
     path = Path(path) if path else ROOT / "config.json"
     for file in (path, path.with_name("secrets.json")):

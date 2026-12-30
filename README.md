@@ -62,6 +62,13 @@ readings are recorded every poll. Plugs named in `watch_plugs` raise alerts when
 switched off, silent for 10 minutes or drawing nothing for too long. The program
 never switches a plug.
 
+## Cost table
+
+The summary includes energy and cost per big load for today and yesterday, priced
+from Tibber's running cost. Smart plugs and the car are measured; the heat pumps
+and the 600 W heater are estimates, set under `costs` in the config. Network fees
+are not included.
+
 ## Backup
 
 `deploy/backup.py` copies the databases, web code and settings from the Pi to
