@@ -7,7 +7,7 @@ import urllib.request
 import unittest
 from pathlib import Path
 
-from power_monitor import alerts, analysis, collect, config, costs, detect, marks, notify, plugs, store, web, zaptec
+from power_monitor import alerts, analysis, collect, config, costs, detect, marks, notify, plugs, report, store, web, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -373,6 +373,33 @@ class CostTest(unittest.TestCase):
         self.assertAlmostEqual(found["rest"]["kwh"], 2.1, places=2)
         table = costs.summary(db, settings, start + 3_600_000)
         self.assertIsNone(table["total"]["yesterday"])
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.config["ntfy"]["url"] = "http://ntfy.invalid"
+        self.db = store.connect(":memory:")
+        self.end = START - START % 3_600_000
+        store.upsert(self.db, "power", [
+            {"ts": self.end - 3_600_000 + s * 1000, "power": 1000, "l1": 19, "l2": 2, "l3": 2,
+             "consumption_today": 1 + s / 3600, "cost_today": 2 + s / 1800}
+            for s in range(0, 3600, 10)])
+
+    def test_facts_point_out_a_nearly_full_phase(self):
+        facts = report.hour_facts(self.db, self.config, self.end)
+        self.assertEqual(facts["this_hour"], {"bought_kwh": 1.0, "cost_kr": 2.0})
+        self.assertEqual(facts["observations"], ["A phase reached 19 A of the 25 A fuse."])
+        self.assertIsNone(facts["usual_hour"])
+
+    def test_each_report_is_written_once_and_the_daily_one_is_sent(self):
+        self.config["report"]["notify_hour"] = 0
+        now = self.end + 300_000
+        self.assertEqual(report.run(self.db, self.config, now, lambda c, f: "Fine."), 2)
+        self.assertEqual(report.run(self.db, self.config, now, lambda c, f: "Fine."), 0)
+        sent = self.db.execute("SELECT title, message FROM notification").fetchall()
+        self.assertEqual([tuple(r) for r in sent], [("Today's energy report", "Fine.")])
+        self.assertEqual(analysis.summary(self.db, self.config, 0)["report"]["text"], "Fine.")
 
 
 class SunTest(unittest.TestCase):

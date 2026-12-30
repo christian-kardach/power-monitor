@@ -15,6 +15,8 @@ DEFAULTS = {
     "step_amps": 1.0,
     "max_run_hours": 24,
     "web_port": 9081,
+    # Written reports from an OpenAI-compatible model server; off without a URL
+    "report": {"url": "", "model": "gemma4:latest", "notify_hour": 21},
     # Estimates used for the cost table
     "costs": {
         "thermia_watts": 3800,
@@ -49,7 +51,7 @@ def load(path=None):
     Keep passwords in secrets.json. A program that may not read it still gets
     all other settings.
     """
-    sections = ("alerts", "ntfy", "zaptec", "car", "deconz", "costs")
+    sections = ("alerts", "ntfy", "zaptec", "car", "deconz", "costs", "report")
     config = {**DEFAULTS, **{s: dict(DEFAULTS[s]) for s in sections}}
     path = Path(path) if path else ROOT / "config.json"
     for file in (path, path.with_name("secrets.json")):

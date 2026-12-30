@@ -56,8 +56,13 @@ def summary(db, config, since, now=None):
         "ORDER BY closed_ts IS NOT NULL, opened_ts DESC LIMIT 8")
     # A database opened read-only may not have the table yet.
     has_plugs = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'plug'").fetchone()
+    latest = None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'report'").fetchone():
+        latest = db.execute(
+            "SELECT ts, text FROM report WHERE kind = 'hour' ORDER BY ts DESC LIMIT 1").fetchone()
     return {
         "patterns": patterns,
+        "report": dict(latest) if latest else None,
         "plugs": plugs.history(db, since) if has_plugs else [],
         # The newest reading stands in for "now" when none is given.
         "costs": costs.summary(db, config, now or found.readings[-1]["ts"])

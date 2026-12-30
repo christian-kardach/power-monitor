@@ -69,6 +69,17 @@ from Tibber's running cost. Smart plugs and the car are measured; the heat pumps
 and the 600 W heater are estimates, set under `costs` in the config. Network fees
 are not included.
 
+## Written reports
+
+With `report.url` set to an OpenAI-compatible server (for example Ollama), an
+hourly text is written for the summary and a daily one is sent to ntfy at
+`report.notify_hour`. The program decides what is unusual; the model only words
+it. Try one with `python -m power_monitor ai-report`.
+
+```json
+{"report": {"url": "http://llm.example:11434/v1", "model": "gemma4:latest"}}
+```
+
 ## Backup
 
 `deploy/backup.py` copies the databases, web code and settings from the Pi to

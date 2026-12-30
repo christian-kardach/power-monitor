@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS plug (
     power REAL, current_ma REAL, voltage REAL, energy_wh REAL,
     PRIMARY KEY (ts, device)
 );
+CREATE TABLE IF NOT EXISTS report (
+    ts INTEGER, kind TEXT, text TEXT NOT NULL,
+    PRIMARY KEY (ts, kind)
+);
 CREATE TABLE IF NOT EXISTS mark (
     id INTEGER PRIMARY KEY,
     ts INTEGER NOT NULL, appliance TEXT NOT NULL, action TEXT NOT NULL

@@ -1,9 +1,10 @@
 import argparse
 import json
+import threading
 import time
 from statistics import median
 
-from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, plugs, store, web
+from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, plugs, report, store, web
 from .timeutil import local
 
 
@@ -42,6 +43,18 @@ def command_sync(db, config, args):
     return 1 if errors else 0
 
 
+def write_reports(config):
+    """Runs beside the collector, as the model can take minutes to answer."""
+    try:
+        db = store.connect(config["database"])
+        try:
+            report.run(db, config, now_ms())
+        finally:
+            db.close()
+    except Exception as error:
+        log(f"report: {type(error).__name__}: {error}")
+
+
 def command_run(db, config, args):
     log(f"Version {__version__}. Collecting. Press Ctrl+C to stop.")
     if config["web_port"]:
@@ -52,6 +65,8 @@ def command_run(db, config, args):
             log(f"Phone page not started: {error}")
     failing = {}
     next_full = 0
+    next_report = 0
+    writer = None
     while True:
         full = time.monotonic() >= next_full
         if full:
@@ -69,6 +84,11 @@ def command_run(db, config, args):
         for source in counts:
             if failing.pop(source, None):
                 log(f"{source}: working again")
+        if (report.enabled(config) and time.monotonic() >= next_report
+                and not (writer and writer.is_alive())):
+            next_report = time.monotonic() + 300
+            writer = threading.Thread(target=write_reports, args=(config,), daemon=True)
+            writer.start()
         time.sleep(config["power_poll_seconds"])
 
 
@@ -78,6 +98,18 @@ def command_test_notify(db, config, args):
         return 1
     notify.send(config, "Power monitor test", "Notifications are working.", 3, "electric_plug")
     print(f"Sent to {config['ntfy']['url']}, topic {config['ntfy']['topic']}")
+    return 0
+
+
+def command_ai_report(db, config, args):
+    if not report.enabled(config):
+        print("Reports are off. Set report.url in config.json.")
+        return 1
+    now = now_ms()
+    facts = (report.day_facts(db, config, now) if args.day
+             else report.hour_facts(db, config, now - now % report.HOUR))
+    print(json.dumps(facts, indent=2))
+    print(report.ask(config, facts))
     return 0
 
 
@@ -173,10 +205,13 @@ def main():
     summary = commands.add_parser("summary", help="print the findings as JSON (read-only)")
     summary.add_argument("--hours", type=float, default=24)
     summary.set_defaults(run=command_summary)
+    ai = commands.add_parser("ai-report", help="try a written report without saving it")
+    ai.add_argument("--day", action="store_true", help="today so far instead of the last hour")
+    ai.set_defaults(run=command_ai_report)
     args = parser.parse_args()
 
     config = configuration.load(args.config)
-    read_only = args.run is command_summary
+    read_only = args.run in (command_summary, command_ai_report)
     db = (store.connect_readonly if read_only else store.connect)(config["database"])
     try:
         return args.run(db, config, args)

@@ -44,6 +44,10 @@ def queue_cleared(db, key, message, opened, now):
            f"Was: {message}\n{local(opened)} to {local(now)}", 2, "white_check_mark")
 
 
+def queue_report(db, title, text):
+    _queue(db, title, text, 3, "bar_chart")
+
+
 def _queue(db, title, message, priority, tag):
     db.execute(
         "INSERT INTO notification (title, message, priority, tag) VALUES (?, ?, ?, ?)",
