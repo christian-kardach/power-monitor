@@ -134,8 +134,12 @@ def day_facts(db, config, now):
     def totals(found):
         return {"bought_kwh": _round(found["bought"]["kwh"]), "cost_kr": _round(found["bought"]["cost"])}
 
-    seen = [f"Alert at {local(a['opened_ts'], '%H:%M')}: {a['message']}" for a in db.execute(
-        "SELECT opened_ts, message FROM alert WHERE opened_ts >= ? ORDER BY opened_ts", (start,))]
+    seen = []
+    for a in db.execute(
+            "SELECT opened_ts, closed_ts, message FROM alert WHERE opened_ts >= ? ORDER BY opened_ts",
+            (start,)):
+        state = f"resolved at {local(a['closed_ts'], '%H:%M')}" if a["closed_ts"] else "still active"
+        seen.append(f"Alert at {local(a['opened_ts'], '%H:%M')}, {state}: {a['message']}")
     if before:
         for key, what, unit in (("kwh", "Electricity bought", "kWh"), ("cost", "The cost", "kr")):
             a, b = today["bought"][key], before["bought"][key]
