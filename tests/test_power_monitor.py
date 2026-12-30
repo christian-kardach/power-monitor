@@ -302,6 +302,7 @@ class PlugTest(unittest.TestCase):
     def setUp(self):
         self.config = config.load("does-not-exist.json")
         self.config["deconz"]["api_key"] = "x"
+        self.config["watch_plugs"] = {"Freezer": {"max_idle_hours": 6}}
         self.db = store.connect(":memory:")
 
     def poll(self, now, power=80, on=True, reachable=True):

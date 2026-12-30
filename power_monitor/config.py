@@ -16,7 +16,7 @@ DEFAULTS = {
     "max_run_hours": 24,
     "web_port": 9081,
     "deconz": {"url": "http://127.0.0.1", "api_key": ""},
-    "watch_plugs": {"Freezer": {"max_idle_hours": 6}},
+    "watch_plugs": {"Freezer": {"max_idle_hours": 6}, "Fridge": {"max_idle_hours": 6}},
     "appliances": [
         "Thermia compressor", "CTC heat pump", "Water heater", "Sauna", "Car charger", "Other",
     ],
