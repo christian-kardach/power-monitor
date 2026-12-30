@@ -16,9 +16,9 @@ SETTLE = 120_000
 COMPARED = ("Thermia heat pump", "CTC heat pump")
 
 PROMPT = (
-    "You write a short report about a home's electricity use for its owner. Use only the JSON. "
-    "'observations' is the complete list of things worth noticing: if it is empty, start with "
-    "'Nothing unusual.', otherwise start with the observations. Never call any other number high, "
+    "You write a short report about a home's electricity use for its owner. Use only the facts "
+    "given. 'Worth noticing' is the complete list of things that need mentioning: if it says "
+    "none, start with 'Nothing unusual.', otherwise start with those things. Never call any other number high, "
     "low or a problem, never guess causes and never calculate. Heat pump and heater figures are "
     "estimates. Money is in kr. Reply with at most 4 short sentences of plain English and "
     "nothing else: no JSON, code blocks, markdown, lists or headings."
@@ -151,12 +151,29 @@ def day_facts(db, config, now):
     }
 
 
+def describe(facts):
+    """The facts as plain text. Given JSON, small models tend to answer in JSON."""
+    lines = ["Worth noticing:"] + [f"- {o}" for o in facts["observations"] or ["none"]]
+
+    def add(data, indent=""):
+        for key, value in data.items():
+            label = indent + key.replace("_", " ")
+            if isinstance(value, dict):
+                lines.append(f"{label}:")
+                add(value, indent + "  ")
+            elif value is not None:
+                lines.append(f"{label}: {value}")
+
+    add({k: v for k, v in facts.items() if k != "observations"})
+    return "\n".join(lines)
+
+
 def ask(config, facts):
     """The model's wording of the facts."""
     settings = config["report"]
     body = {"model": settings["model"], "temperature": 0.2, "messages": [
         {"role": "system", "content": PROMPT},
-        {"role": "user", "content": json.dumps(facts)}]}
+        {"role": "user", "content": describe(facts)}]}
     request = urllib.request.Request(
         settings["url"].rstrip("/") + "/chat/completions", json.dumps(body).encode("utf-8"),
         {"Content-Type": "application/json"})

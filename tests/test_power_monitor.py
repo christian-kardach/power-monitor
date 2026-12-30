@@ -391,6 +391,10 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(facts["this_hour"], {"bought_kwh": 1.0, "cost_kr": 2.0})
         self.assertEqual(facts["observations"], ["A phase reached 19 A of the 25 A fuse."])
         self.assertIsNone(facts["usual_hour"])
+        text = report.describe(facts)
+        self.assertIn("- A phase reached", text)
+        self.assertIn("  bought kwh: 1.0", text)
+        self.assertNotIn("{", text)
 
     def test_each_report_is_written_once_and_the_daily_one_is_sent(self):
         self.config["report"]["notify_hour"] = 0
