@@ -55,6 +55,13 @@ data saw, and matching loads get the appliance's name in the report (with `?`
 after a single match). Set `appliances` or `web_port` (0 turns the page off) in
 `config.json`. The page has no login, so keep it on your home network.
 
+## Smart plugs
+
+With a deCONZ API key in `secrets.json` (`deploy/add-deconz-key.py`), plug
+readings are recorded every poll. Plugs named in `watch_plugs` raise alerts when
+switched off, silent for 10 minutes or drawing nothing for too long. The program
+never switches a plug.
+
 ## Backup
 
 `deploy/backup.py` copies the databases, web code and settings from the Pi to

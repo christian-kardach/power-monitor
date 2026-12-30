@@ -43,6 +43,11 @@ CREATE TABLE IF NOT EXISTS car_energy (
     session_id TEXT, ts INTEGER, from_ts INTEGER, kwh REAL,
     PRIMARY KEY (session_id, ts)
 );
+CREATE TABLE IF NOT EXISTS plug (
+    ts INTEGER, device TEXT, name TEXT, reachable INTEGER, switched_on INTEGER,
+    power REAL, current_ma REAL, voltage REAL, energy_wh REAL,
+    PRIMARY KEY (ts, device)
+);
 CREATE TABLE IF NOT EXISTS mark (
     id INTEGER PRIMARY KEY,
     ts INTEGER NOT NULL, appliance TEXT NOT NULL, action TEXT NOT NULL
@@ -66,7 +71,7 @@ CREATE TABLE IF NOT EXISTS notification (
 );
 """
 
-KEYS = {"room": ("ts", "address"), "car_session": ("id",), "car_energy": ("session_id", "ts")}
+KEYS = {"room": ("ts", "address"), "car_session": ("id",), "plug": ("ts", "device"), "car_energy": ("session_id", "ts")}
 
 
 def connect(path):

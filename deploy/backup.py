@@ -18,7 +18,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-DATABASES = ["/var/lib/tibber-logger/tibber.db", "/var/lib/power-monitor/power.db"]
+DATABASES = [
+    "/var/lib/tibber-logger/tibber.db",
+    "/var/lib/power-monitor/power.db",
+    # The Zigbee network and paired devices
+    "/home/chris/.local/share/dresden-elektronik/deCONZ/zll.db",
+]
 FILES = [
     "/var/www/khloe",
     "/var/www/tibber-logger",

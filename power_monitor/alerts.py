@@ -1,6 +1,6 @@
 from statistics import median
 
-from . import detect, notify
+from . import detect, notify, plugs
 from .timeutil import local
 
 
@@ -69,6 +69,7 @@ def check(db, config, now):
                 f"A motor or compressor started {len(runs)} times in the last hour, "
                 f"typically running {typical:.0f} s"
             )
+    active.update(plugs.check(db, config, now))
     return active
 
 

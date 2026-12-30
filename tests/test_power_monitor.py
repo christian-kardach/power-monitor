@@ -7,7 +7,7 @@ import urllib.request
 import unittest
 from pathlib import Path
 
-from power_monitor import alerts, analysis, collect, config, detect, marks, notify, store, web, zaptec
+from power_monitor import alerts, analysis, collect, config, detect, marks, notify, plugs, store, web, zaptec
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -296,6 +296,42 @@ class MarkTest(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class PlugTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.config["deconz"]["api_key"] = "x"
+        self.db = store.connect(":memory:")
+
+    def poll(self, now, power=80, on=True, reachable=True):
+        answers = {
+            "/lights": {"1": {"type": "Smart plug", "name": "Freezer", "uniqueid": "aa-01",
+                              "state": {"on": on, "reachable": reachable}}},
+            "/sensors": {"2": {"type": "ZHAPower", "uniqueid": "aa-01-0b04",
+                               "state": {"power": power, "current": 400, "voltage": 230,
+                                         "lastupdated": "2026-12-30T08:00:00"}}},
+        }
+        plugs.sync(self.db, self.config, now, lambda config, path: answers[path])
+        return set(plugs.check(self.db, self.config, now))
+
+    def test_running_freezer_is_quiet_and_off_socket_alerts(self):
+        self.assertEqual(self.poll(START), set())
+        self.assertEqual(self.poll(START + 30_000, on=False), {"plug-off-Freezer"})
+
+    def test_unreachable_is_unknown_and_alerts_after_ten_minutes(self):
+        self.poll(START)
+        self.assertEqual(self.poll(START + 60_000, reachable=False), set())
+        self.assertEqual(self.poll(START + 700_000, reachable=False), {"plug-silent-Freezer"})
+        row = self.db.execute("SELECT power FROM plug ORDER BY ts DESC").fetchone()
+        self.assertIsNone(row["power"])
+
+    def test_long_idle_freezer_alerts(self):
+        for minute in range(0, 361, 5):
+            active = self.poll(START + minute * 60_000, power=0)
+            if minute == 120:
+                self.assertEqual(active, set())
+        self.assertEqual(active, {"plug-idle-Freezer"})
 
 
 class SunTest(unittest.TestCase):

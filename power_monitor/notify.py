@@ -16,6 +16,9 @@ STYLES = {
     "no-power-data": ("Power data stopped", 4),
     "no-heatpump-data": ("Heat pump data stopped", 3),
     "solar-feed": ("Solar data problem", 2),
+    "plug-off": ("Socket switched off", 5),
+    "plug-idle": ("Appliance not running", 5),
+    "plug-silent": ("Smart plug not responding", 4),
 }
 
 

@@ -3,7 +3,7 @@ import json
 import time
 from statistics import median
 
-from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, store, web
+from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, plugs, store, web
 from .timeutil import local
 
 
@@ -134,6 +134,15 @@ def command_report(db, config, args):
     if motor:
         print(f"\nMotor starts (from reactive power, also works with solar): {len(motor)}, "
               f"typical run {duration(median(s for _, s in motor))}")
+
+    if db.execute("SELECT 1 FROM plug LIMIT 1").fetchone():
+        print("\nSmart plugs")
+        for p in plugs.latest(db, since):
+            watts = "no answer" if not p["reachable"] else (
+                "-" if p["power"] is None else f"{p['power']:.0f} W")
+            used = "-" if p["used_wh"] is None else f"{p['used_wh'] / 1000:.2f} kWh"
+            state = "  SWITCHED OFF" if p["switched_on"] == 0 else ""
+            print(f"  {p['name']:14} {watts:>10}  used {used}{state}")
 
     charging = found.charging
     if charging:
