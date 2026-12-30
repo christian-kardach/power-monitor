@@ -44,14 +44,19 @@ def make_server(config, host="0.0.0.0"):
                 self.reply(404, {"error": "not found"})
 
         def do_POST(self):
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+            except ValueError:
+                length = 0
+            if not 0 < length <= 1000:
+                return self.reply(400, {"error": "bad length"})
+            # Read before replying, or a refusal can reset the connection.
+            data = self.rfile.read(length)
             # Requiring JSON stops other web sites from posting here through a browser.
             if self.headers.get("Content-Type") != "application/json":
                 return self.reply(415, {"error": "send JSON"})
             try:
-                length = int(self.headers.get("Content-Length", 0))
-                if not 0 < length <= 1000:
-                    raise ValueError("bad length")
-                body = json.loads(self.rfile.read(length))
+                body = json.loads(data)
                 if self.path == "/marks":
                     self.with_database(lambda db: marks.add(
                         db, config, body["appliance"], body["action"], round(time.time() * 1000)))

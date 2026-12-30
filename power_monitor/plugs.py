@@ -90,3 +90,15 @@ def latest(db, since):
         "(SELECT MAX(energy_wh) - MIN(energy_wh) FROM plug WHERE device = p.device AND ts >= ?) AS used_wh "
         "FROM plug p WHERE p.ts = (SELECT MAX(ts) FROM plug WHERE device = p.device) ORDER BY p.name",
         (since,)).fetchall()
+
+
+def history(db, since, step=5 * MINUTE):
+    """Each plug's latest state, energy used and highest power in each step."""
+    result = []
+    for row in latest(db, since):
+        series = db.execute(
+            "SELECT ts / ? * ? AS t, MAX(power) AS w FROM plug "
+            "WHERE name = ? AND ts >= ? GROUP BY t ORDER BY t",
+            (step, step, row["name"], since))
+        result.append({**dict(row), "series": [dict(p) for p in series]})
+    return result

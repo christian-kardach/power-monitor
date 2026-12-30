@@ -320,6 +320,13 @@ class PlugTest(unittest.TestCase):
         self.assertEqual(self.poll(START), set())
         self.assertEqual(self.poll(START + 30_000, on=False), {"plug-off-Freezer"})
 
+    def test_summary_lists_plugs_with_history(self):
+        self.poll(START, power=80)
+        self.poll(START + 30_000, power=120)
+        plug, = analysis.summary(self.db, self.config, START - 60_000)["plugs"]
+        self.assertEqual((plug["name"], plug["power"], [p["w"] for p in plug["series"]]),
+                         ("Freezer", 120, [120]))
+
     def test_unreachable_is_unknown_and_alerts_after_ten_minutes(self):
         self.poll(START)
         self.assertEqual(self.poll(START + 60_000, reachable=False), set())

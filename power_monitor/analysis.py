@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from statistics import median
 
-from . import detect, marks, zaptec
+from . import detect, marks, plugs, zaptec
 
 
 @dataclass
@@ -54,8 +54,11 @@ def summary(db, config, since):
     alerts = db.execute(
         "SELECT opened_ts, closed_ts, message FROM alert "
         "ORDER BY closed_ts IS NOT NULL, opened_ts DESC LIMIT 8")
+    # A database opened read-only may not have the table yet.
+    has_plugs = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'plug'").fetchone()
     return {
         "patterns": patterns,
+        "plugs": plugs.history(db, since) if has_plugs else [],
         "alerts": [dict(a) for a in alerts],
         "motor": {
             "starts": len(found.motor),
