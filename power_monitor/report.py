@@ -20,7 +20,8 @@ PROMPT = (
     "'observations' is the complete list of things worth noticing: if it is empty, start with "
     "'Nothing unusual.', otherwise start with the observations. Never call any other number high, "
     "low or a problem, never guess causes and never calculate. Heat pump and heater figures are "
-    "estimates. At most 4 short sentences of plain English, no lists and no headings."
+    "estimates. Money is in kr. Reply with at most 4 short sentences of plain English and "
+    "nothing else: no JSON, code blocks, markdown, lists or headings."
 )
 
 
@@ -78,7 +79,10 @@ def hour_facts(db, config, end):
         past = [w["loads"].get(name, 0) for w in earlier]
         usual = mean(past) if len(past) >= 6 else None
         if kwh >= 0.05:
-            loads[name] = {"this_hour": _round(kwh), "usual_hour": _round(usual)}
+            loads[name] = {"this_hour": _round(kwh)}
+            # Plugs and the car have too little history or regularity for a usual value.
+            if name in COMPARED:
+                loads[name]["usual_hour"] = _round(usual)
         # A partial hour would look like unusually low use.
         if name in COMPARED and usual is not None and now["covered"] >= 0.8:
             if kwh > 1.5 * usual and kwh - usual >= 1:
@@ -128,15 +132,21 @@ def day_facts(db, config, now):
     before = costs.day(db, config, yesterday, yesterday + (now - start))
 
     def totals(found):
-        return {key: _round(found["bought"][key]) for key in ("kwh", "cost")}
+        return {"bought_kwh": _round(found["bought"]["kwh"]), "cost_kr": _round(found["bought"]["cost"])}
 
     seen = [f"Alert at {local(a['opened_ts'], '%H:%M')}: {a['message']}" for a in db.execute(
         "SELECT opened_ts, message FROM alert WHERE opened_ts >= ? ORDER BY opened_ts", (start,))]
+    if before:
+        for key, what, unit in (("kwh", "Electricity bought", "kWh"), ("cost", "The cost", "kr")):
+            a, b = today["bought"][key], before["bought"][key]
+            if a is not None and b and a > 1.3 * b:
+                seen.append(f"{what} is higher than by this time yesterday: "
+                            f"{a:.0f} {unit} against {b:.0f}.")
     return {
         "period": f"today until {local(now, '%H:%M')}", "observations": seen,
         "bought_today": totals(today),
         "bought_yesterday_by_this_time": totals(before) if before else None,
-        "loads_today": {n: {"kwh": _round(v["kwh"]), "kr": _round(v["cost"])}
+        "loads_today": {n: {"kwh": _round(v["kwh"]), "cost_kr": _round(v["cost"])}
                         for n, v in today["loads"].items() if v["kwh"] >= 0.05},
     }
 
@@ -153,8 +163,9 @@ def ask(config, facts):
     # The first request can take long while the model loads.
     with urllib.request.urlopen(request, timeout=300) as response:
         text = json.load(response)["choices"][0]["message"]["content"].strip()
-    if not text:
-        raise ValueError("the model returned no text")
+    # A reply in code or JSON is not fit to show; it is asked for again later.
+    if not text or text.startswith(("`", "{", "[")):
+        raise ValueError("the model did not return plain text")
     return text[:1000]
 
 
