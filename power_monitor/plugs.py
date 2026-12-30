@@ -62,9 +62,11 @@ def check(db, config, now):
     if not enabled(config):
         return active
     for name, rule in config["watch_plugs"].items():
+        # History follows the physical plug, so renaming a plug moves its past with it.
         history = db.execute(
-            "SELECT ts, reachable, switched_on, power FROM plug WHERE name = ? AND ts > ? ORDER BY ts",
-            (name, now - (rule["max_idle_hours"] + 1) * HOUR)).fetchall()
+            "SELECT ts, reachable, switched_on, power FROM plug WHERE ts > ? AND device = "
+            "(SELECT device FROM plug WHERE name = ? ORDER BY ts DESC LIMIT 1) ORDER BY ts",
+            (now - (rule["max_idle_hours"] + 1) * HOUR, name)).fetchall()
         if not history:
             active[f"plug-silent-{name}"] = f"No data from the {name} plug"
             continue
@@ -86,7 +88,7 @@ def check(db, config, now):
 def latest(db, since):
     """The newest reading and the energy used per plug since a time."""
     return db.execute(
-        "SELECT p.name, p.power, p.voltage, p.switched_on, p.reachable, p.ts, "
+        "SELECT p.device, p.name, p.power, p.voltage, p.switched_on, p.reachable, p.ts, "
         "(SELECT MAX(energy_wh) - MIN(energy_wh) FROM plug WHERE device = p.device AND ts >= ?) AS used_wh "
         "FROM plug p WHERE p.ts = (SELECT MAX(ts) FROM plug WHERE device = p.device) ORDER BY p.name",
         (since,)).fetchall()
@@ -98,7 +100,7 @@ def history(db, since, step=5 * MINUTE):
     for row in latest(db, since):
         series = db.execute(
             "SELECT ts / ? * ? AS t, MAX(power) AS w FROM plug "
-            "WHERE name = ? AND ts >= ? GROUP BY t ORDER BY t",
-            (step, step, row["name"], since))
+            "WHERE device = ? AND ts >= ? GROUP BY t ORDER BY t",
+            (step, step, row["device"], since))
         result.append({**dict(row), "series": [dict(p) for p in series]})
     return result

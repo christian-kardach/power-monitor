@@ -320,6 +320,19 @@ class PlugTest(unittest.TestCase):
         self.assertEqual(self.poll(START), set())
         self.assertEqual(self.poll(START + 30_000, on=False), {"plug-off-Freezer"})
 
+    def test_history_follows_the_plug_when_names_are_swapped(self):
+        row = {"reachable": 1, "switched_on": 1, "current_ma": 0, "voltage": 230, "energy_wh": 0}
+        def save(ts, device, name, power):
+            store.upsert(self.db, "plug", [
+                {**row, "ts": ts, "device": device, "name": name, "power": power}])
+        save(START, "a", "Freezer", 0)
+        save(START, "b", "Dishwasher", 90)
+        save(START + 30_000, "a", "Dishwasher", 0)
+        save(START + 30_000, "b", "Freezer", 100)
+        found = {p["name"]: [s["w"] for s in p["series"]]
+                 for p in plugs.history(self.db, START - 60_000)}
+        self.assertEqual(found, {"Freezer": [100], "Dishwasher": [0]})
+
     def test_summary_lists_plugs_with_history(self):
         self.poll(START, power=80)
         self.poll(START + 30_000, power=120)
