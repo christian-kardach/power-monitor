@@ -8,7 +8,6 @@
 
 #include "esp_camera.h"
 #include "esp_timer.h"
-#include "img_converters.h"
 #include "secrets.h"
 
 // AI Thinker ESP32-CAM
@@ -80,7 +79,8 @@ bool startCamera() {
   config.pin_reset = -1;
   config.xclk_freq_hz = 20000000;
   config.pixel_format = PIXFORMAT_GRAYSCALE;
-  config.frame_size = FRAMESIZE_QVGA;
+  // Small pictures suit boards without PSRAM and are plenty for reading a light.
+  config.frame_size = FRAMESIZE_QQVGA;
   config.fb_count = psramFound() ? 2 : 1;
   config.fb_location = psramFound() ? CAMERA_FB_IN_PSRAM : CAMERA_FB_IN_DRAM;
   config.grab_mode = psramFound() ? CAMERA_GRAB_LATEST : CAMERA_GRAB_WHEN_EMPTY;
@@ -148,6 +148,7 @@ void sendState() {
   json += ",\"on_seconds\":" + String((uint32_t)(onMs / 1000));
   json += ",\"uptime_seconds\":" + String((uint32_t)(uptimeMs() / 1000));
   json += ",\"rssi\":" + String(WiFi.RSSI());
+  json += ",\"psram\":" + String(psramFound() ? "true" : "false");
   json += ",\"events\":[";
   uint32_t first = changes > MAX_EVENTS ? changes - MAX_EVENTS : 0;
   for (uint32_t i = first; i < changes; i++) {
@@ -161,25 +162,42 @@ void sendState() {
   server.send(200, "application/json", json);
 }
 
+// Writes a little-endian number into a file header.
+void put(uint8_t *at, uint32_t value, int bytes) {
+  for (int i = 0; i < bytes; i++) at[i] = value >> (8 * i);
+}
+
+// A grey BMP is sent straight from the picture, as making a JPEG needs a large buffer.
 void sendPhoto() {
   camera_fb_t *frame = esp_camera_fb_get();
   if (!frame) {
     server.send(503, "text/plain", "no picture");
     return;
   }
-  uint8_t *jpeg = nullptr;
-  size_t length = 0;
-  bool ok = frame2jpg(frame, 80, &jpeg, &length);
-  esp_camera_fb_return(frame);
-  if (!ok) {
-    server.send(503, "text/plain", "no picture");
-    return;
-  }
+  const uint32_t headerSize = 54 + 256 * 4;
+  static uint8_t header[headerSize];
+  memset(header, 0, headerSize);
+  header[0] = 'B';
+  header[1] = 'M';
+  put(header + 2, headerSize + frame->len, 4);
+  put(header + 10, headerSize, 4);
+  put(header + 14, 40, 4);
+  put(header + 18, frame->width, 4);
+  put(header + 22, -(int32_t)frame->height, 4);  // negative: top row first
+  put(header + 26, 1, 2);
+  put(header + 28, 8, 2);
+  put(header + 34, frame->len, 4);
+  for (int i = 0; i < 256; i++) memset(header + 54 + 4 * i, i, 3);
+
   server.sendHeader("Cache-Control", "no-store");
-  server.setContentLength(length);
-  server.send(200, "image/jpeg", "");
-  server.client().write(jpeg, length);
-  free(jpeg);
+  server.setContentLength(headerSize + frame->len);
+  server.send(200, "image/bmp", "");
+  WiFiClient client = server.client();
+  client.write(header, headerSize);
+  for (size_t at = 0; at < frame->len && client.connected(); at += 4096) {
+    client.write(frame->buf + at, min((size_t)4096, frame->len - at));
+  }
+  esp_camera_fb_return(frame);
 }
 
 const char PAGE[] PROGMEM = R"HTML(<!doctype html>
@@ -203,9 +221,9 @@ async function refresh() {
     const s = await (await fetch('/state')).json();
     $('state').textContent = s.on === null ? 'No picture' : s.on ? 'Light ON' : 'Light off';
     $('detail').textContent = `Brightness ${s.level} of 255. On for ${s.on_seconds} s since start. Wi-Fi ${s.rssi} dBm.`;
-    $('photo').src = '/photo.jpg?' + Date.now();
+    $('photo').src = '/photo.bmp?' + Date.now();
   } catch (e) { $('state').textContent = 'Camera not answering'; }
-  setTimeout(refresh, 2000);
+  setTimeout(refresh, 3000);
 }
 fetch('/settings').then(r => r.json()).then(s => { for (const k in s) form[k].value = s[k]; });
 form.onsubmit = async e => {
@@ -260,11 +278,12 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(HOSTNAME);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);  // power saving makes pictures very slow to load
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", PAGE); });
   server.on("/state", HTTP_GET, sendState);
-  server.on("/photo.jpg", HTTP_GET, sendPhoto);
+  server.on("/photo.bmp", HTTP_GET, sendPhoto);
   server.on("/settings", HTTP_GET, sendSettings);
   server.on("/settings", HTTP_POST, saveSettings);
   server.begin();
