@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from statistics import median
 
-from . import costs, detect, marks, plugs, zaptec
+from . import costs, detect, heater, marks, plugs, zaptec
 
 
 @dataclass
@@ -60,8 +60,13 @@ def summary(db, config, since, now=None):
     if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'report'").fetchone():
         latest = db.execute(
             "SELECT ts, text FROM report WHERE kind = 'hour' ORDER BY ts DESC LIMIT 1").fetchone()
+    water = None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'heater'").fetchone() and found.readings:
+        water = heater.stats(db, since, now or max(
+            found.readings[-1]["ts"], db.execute("SELECT MAX(ts) FROM heater").fetchone()[0] or 0))
     return {
         "patterns": patterns,
+        "water_heater": water,
         "report": dict(latest) if latest else None,
         "plugs": plugs.history(db, since) if has_plugs else [],
         # The newest reading stands in for "now" when none is given.

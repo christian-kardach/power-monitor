@@ -5,7 +5,7 @@ Everything except the smart plugs and the car is an estimate.
 """
 from datetime import datetime, timedelta
 
-from . import detect
+from . import detect, heater
 
 BUCKET = 900_000
 
@@ -124,6 +124,10 @@ def day(db, config, start, end):
         (start, end)).fetchall()
     for plug in plugs:
         loads[plug["name"]] = _total(_plug(db, plug["device"], start, end), table)
+    watts = config["water_heater"]["watts"]
+    if watts and db.execute("SELECT 1 FROM heater WHERE ts >= ? AND ts < ?", (start, end)).fetchone():
+        loads["Water heater"] = _total(
+            ((ts, seconds * watts / 3_600_000) for ts, seconds in heater.usage(db, start, end)), table)
     bought = max((r["consumption_today"] for r in readings if r["consumption_today"] is not None), default=None)
     paid = max((r["cost_today"] for r in readings if r["cost_today"] is not None), default=None)
     rest = None

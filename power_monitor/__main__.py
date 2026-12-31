@@ -4,7 +4,8 @@ import threading
 import time
 from statistics import median
 
-from . import __version__, alerts, analysis, collect, config as configuration, detect, notify, plugs, report, store, web
+from . import __version__, alerts, analysis, collect, config as configuration, detect, heater, notify
+from . import plugs, report, store, web
 from .timeutil import local
 
 
@@ -175,6 +176,12 @@ def command_report(db, config, args):
             used = "-" if p["used_wh"] is None else f"{p['used_wh'] / 1000:.2f} kWh"
             state = "  SWITCHED OFF" if p["switched_on"] == 0 else ""
             print(f"  {p['name']:14} {watts:>10}  used {used}{state}")
+
+    water = heater.stats(db, since, now_ms())
+    if water:
+        state = "no answer" if water["is_on"] is None else "ON" if water["is_on"] else "off"
+        print(f"\nWater heater: {state}, on {duration(water['on_seconds'])}, "
+              f"{water['starts']} starts")
 
     charging = found.charging
     if charging:

@@ -48,6 +48,14 @@ CREATE TABLE IF NOT EXISTS plug (
     power REAL, current_ma REAL, voltage REAL, energy_wh REAL,
     PRIMARY KEY (ts, device)
 );
+CREATE TABLE IF NOT EXISTS heater (
+    ts INTEGER PRIMARY KEY,
+    reachable INTEGER, is_on INTEGER, level REAL, on_seconds INTEGER, boot INTEGER
+);
+CREATE TABLE IF NOT EXISTS heater_event (
+    boot INTEGER, seq INTEGER, ts INTEGER, is_on INTEGER,
+    PRIMARY KEY (boot, seq)
+);
 CREATE TABLE IF NOT EXISTS report (
     ts INTEGER, kind TEXT, text TEXT NOT NULL,
     PRIMARY KEY (ts, kind)

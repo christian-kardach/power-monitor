@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from power_monitor import alerts, analysis, collect, config, costs, detect, marks, notify, plugs, report, store, web, zaptec
+from power_monitor import heater
 from power_monitor.timeutil import sun_elevation, to_ms
 
 START = to_ms("2026-12-28T21:00:00+01:00")
@@ -404,6 +405,37 @@ class ReportTest(unittest.TestCase):
         sent = self.db.execute("SELECT title, message FROM notification").fetchall()
         self.assertEqual([tuple(r) for r in sent], [("Today's energy report", "Fine.")])
         self.assertEqual(analysis.summary(self.db, self.config, 0)["report"]["text"], "Fine.")
+
+
+class HeaterTest(unittest.TestCase):
+    def setUp(self):
+        self.config = config.load("does-not-exist.json")
+        self.config["water_heater"]["url"] = "http://camera.invalid"
+        self.db = store.connect(":memory:")
+
+    def poll(self, now, on_seconds, boot=1, events=()):
+        state = {"on": True, "level": 200, "on_seconds": on_seconds, "boot": boot,
+                 "events": [{"seq": s, "ago": a, "on": o} for s, a, o in events]}
+        heater.sync(self.db, self.config, now, lambda config: state)
+
+    def test_on_time_survives_missed_requests_and_camera_restarts(self):
+        self.poll(START, 100)
+        self.poll(START + 600_000, 400, events=[(2, 300, True)])
+        self.poll(START + 630_000, 430, events=[(2, 330, True)])
+        self.poll(START + 660_000, 5, boot=2, events=[(1, 5, True)])
+        self.poll(START + 690_000, 35, boot=2)
+        found = heater.stats(self.db, START, START + 700_000)
+        self.assertEqual((found["on_seconds"], found["starts"]), (360, 1))
+
+    def test_a_silent_camera_alerts_after_ten_minutes(self):
+        def broken(config):
+            raise OSError("no route")
+        for step in range(21):
+            with self.assertRaises(OSError):
+                heater.sync(self.db, self.config, START + step * 30_000, broken)
+            if step == 2:
+                self.assertEqual(heater.check(self.db, self.config, START + step * 30_000), {})
+        self.assertIn("heater-silent", heater.check(self.db, self.config, START + 600_000))
 
 
 class SunTest(unittest.TestCase):

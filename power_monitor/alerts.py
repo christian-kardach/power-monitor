@@ -1,6 +1,6 @@
 from statistics import median
 
-from . import detect, notify, plugs
+from . import detect, heater, notify, plugs
 from .timeutil import local
 
 
@@ -70,6 +70,7 @@ def check(db, config, now):
                 f"typically running {typical:.0f} s"
             )
     active.update(plugs.check(db, config, now))
+    active.update(heater.check(db, config, now))
     return active
 
 

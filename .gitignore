@@ -3,3 +3,5 @@ config.json
 secrets.json
 .env
 __pycache__/
+secrets.h
+.pio/

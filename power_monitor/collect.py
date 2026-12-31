@@ -3,7 +3,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from . import plugs, store, zaptec
+from . import heater, plugs, store, zaptec
 from .timeutil import to_iso, to_ms
 
 PAGE_SIZE = 5000
@@ -143,6 +143,11 @@ def sync(db, config, sources=SOURCES):
             counts["plugs"] = plugs.sync(db, config, round(time.time() * 1000))
         except (OSError, ValueError, KeyError) as error:
             errors["plugs"] = f"{type(error).__name__}: {error}"
+    if heater.enabled(config):
+        try:
+            counts["heater"] = heater.sync(db, config, round(time.time() * 1000))
+        except (OSError, ValueError, KeyError) as error:
+            errors["heater"] = f"{type(error).__name__}: {error}"
     # The car history comes from the internet, so it is only tried on full syncs.
     if sources is SOURCES and zaptec.enabled(config):
         try:

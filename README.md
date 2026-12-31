@@ -80,6 +80,16 @@ it. Try one with `python -m power_monitor ai-report`.
 {"report": {"url": "http://llm.example:11434/v1", "model": "gemma4:latest"}}
 ```
 
+## Water heater camera
+
+`hardware/water-heater-cam` holds a printable case and
+`hardware/water-heater-cam-software` the ESP32-CAM firmware (PlatformIO). Copy
+`include/secrets.example.h` to `include/secrets.h`, fill in your Wi-Fi and
+upload. Open `http://heatercam.local`, note the brightness with the light off and
+on, and set the two thresholds between them. Then run
+`deploy/set-heater-camera.py` on the Pi. With `water_heater.watts` set, the heater
+appears in the cost table. The camera page has no login.
+
 ## Backup
 
 `deploy/backup.py` copies the databases, web code and settings from the Pi to
