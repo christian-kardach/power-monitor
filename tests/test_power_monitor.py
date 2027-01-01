@@ -438,6 +438,25 @@ class HeaterTest(unittest.TestCase):
         self.assertIn("heater-silent", heater.check(self.db, self.config, START + 600_000))
 
 
+    def test_month_is_estimated_from_full_days_only(self):
+        settings = config.load("does-not-exist.json")
+        db = store.connect(":memory:")
+        today, _ = costs.day_range(START, 0)
+        start, end = costs.day_range(START, 1)
+        span = (end - start) // 1000
+        # Yesterday is complete: 24 kWh for 48 kr. The day before has one hour only.
+        older, _ = costs.day_range(START, 2)
+        for first, seconds in ((start, span), (older, 3600)):
+            store.upsert(db, "power", [
+                {"ts": first + s * 1000, "power": 1000, "power_reactive": 0, "l1": 1, "l2": 1, "l3": 1,
+                 "consumption_today": s / 3600, "cost_today": s / 1800}
+                for s in range(0, seconds, 30)])
+        table = costs.summary(db, settings, today + 3_600_000)
+        self.assertEqual(table["month_basis_days"], 1)
+        self.assertAlmostEqual(table["total"]["month"]["cost"], 30 * 48, delta=1)
+        self.assertAlmostEqual(table["rows"][-1]["month"]["kwh"], 30 * 24, delta=1)
+
+
 class SunTest(unittest.TestCase):
     def test_sun_elevation(self):
         self.assertAlmostEqual(sun_elevation(to_ms("2026-12-21T10:50:00Z"), 60.0, 18.0), 6.7, delta=1)

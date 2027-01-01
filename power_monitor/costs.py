@@ -8,6 +8,9 @@ from datetime import datetime, timedelta
 from . import detect, heater
 
 BUCKET = 900_000
+# The monthly estimate is the average of up to this many recent full days.
+MONTH_BASIS_DAYS = 7
+MONTH_DAYS = 30
 
 
 def day_range(now, days_ago):
@@ -119,11 +122,15 @@ def day(db, config, start, end):
         "Car charging": _total(_car(db, start, end), table),
         "600 W heater (unknown)": _total(_small_heater(runs, config), table),
     }
+    # Loads first seen part way through the day, which would understate a month.
+    partial = set()
     plugs = db.execute(
-        "SELECT device, name, MAX(ts) FROM plug WHERE ts >= ? AND ts < ? GROUP BY device ORDER BY name",
+        "SELECT device, name, MIN(ts) AS first, MAX(ts) FROM plug WHERE ts >= ? AND ts < ? GROUP BY device ORDER BY name",
         (start, end)).fetchall()
     for plug in plugs:
         loads[plug["name"]] = _total(_plug(db, plug["device"], start, end), table)
+        if plug["first"] > start + 3_600_000:
+            partial.add(plug["name"])
     watts = config["water_heater"]["watts"]
     if watts and db.execute("SELECT 1 FROM heater WHERE ts >= ? AND ts < ?", (start, end)).fetchone():
         loads["Water heater"] = _total(
@@ -137,12 +144,24 @@ def day(db, config, start, end):
         # Solar can supply loads, so they may add up to more than was bought.
         if kwh >= 0 and cost >= 0:
             rest = {"kwh": kwh, "cost": cost}
-    return {"loads": loads, "rest": rest, "bought": {"kwh": bought, "cost": paid}}
+    covered = sum(b["ts"] - a["ts"] for a, b in zip(readings, readings[1:])
+                  if b["ts"] - a["ts"] <= config["gap_seconds"] * 1000)
+    return {"loads": loads, "rest": rest, "bought": {"kwh": bought, "cost": paid},
+            "covered": covered / (end - start), "partial": partial}
+
+
+def _month(values):
+    values = [v for v in values if v and v["kwh"] is not None and v["cost"] is not None]
+    if not values:
+        return None
+    return {key: MONTH_DAYS * sum(v[key] for v in values) / len(values) for key in ("kwh", "cost")}
 
 
 def summary(db, config, now):
-    """Rows for a table with today and yesterday side by side."""
-    days = {name: day(db, config, *day_range(now, ago)) for name, ago in (("today", 0), ("yesterday", 1))}
+    """Rows for a table with today, yesterday and an estimated month."""
+    past = [day(db, config, *day_range(now, ago)) for ago in range(1, MONTH_BASIS_DAYS + 1)]
+    days = {"today": day(db, config, *day_range(now, 0)), "yesterday": past[0]}
+    full = [d for d in past if d and d["covered"] >= 0.9]
     names = []
     for found in days.values():
         names += [n for n in (found or {}).get("loads", {}) if n not in names]
@@ -150,8 +169,17 @@ def summary(db, config, now):
     def row(name, pick):
         return {"name": name, **{key: pick(found) if found else None for key, found in days.items()}}
 
-    return {
-        "rows": [row(n, lambda f: f["loads"].get(n)) for n in names]
-        + [row("Everything else", lambda f: f["rest"])],
-        "total": row("Bought from grid", lambda f: f["bought"]),
-    }
+    rows = [row(n, lambda f: f["loads"].get(n)) for n in names]
+    for r in rows:
+        r["month"] = _month(d["loads"].get(r["name"]) for d in full if r["name"] not in d["partial"])
+    total = row("Bought from grid", lambda f: f["bought"])
+    total["month"] = _month(d["bought"] for d in full)
+    # What the estimated loads leave of the total, so the column adds up.
+    rest = row("Everything else", lambda f: f["rest"])
+    rest["month"] = None
+    if total["month"]:
+        left = {key: total["month"][key] - sum(r["month"][key] for r in rows if r["month"])
+                for key in ("kwh", "cost")}
+        if left["kwh"] >= 0 and left["cost"] >= 0:
+            rest["month"] = left
+    return {"rows": rows + [rest], "total": total, "month_basis_days": len(full)}
