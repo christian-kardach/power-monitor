@@ -15,9 +15,9 @@ DEFAULTS = {
     "step_amps": 1.0,
     "max_run_hours": 24,
     "web_port": 9081,
-    # The camera on the water heater light; off without a URL. With the element's
-    # watts set, the heater also appears in the cost table.
-    "water_heater": {"url": "", "watts": 0},
+    # The camera on the water heater light; off without a URL. watts is the element's
+    # draw, used for the cost table.
+    "water_heater": {"url": "", "watts": 1000},
     # Written reports from an OpenAI-compatible model server; off without a URL
     "report": {"url": "", "model": "gemma4:latest", "notify_hour": 21},
     # Estimates used for the cost table

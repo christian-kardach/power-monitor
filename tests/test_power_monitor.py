@@ -426,6 +426,9 @@ class HeaterTest(unittest.TestCase):
         self.poll(START + 690_000, 35, boot=2)
         found = heater.stats(self.db, START, START + 700_000)
         self.assertEqual((found["on_seconds"], found["starts"]), (360, 1))
+        store.upsert(self.db, "power", [{"ts": START, "power": 0, "consumption_today": 1, "cost_today": 1}])
+        water = costs.day(self.db, self.config, START, START + 700_000)["loads"]["Water heater"]
+        self.assertAlmostEqual(water["kwh"], 0.1)
 
     def test_a_silent_camera_alerts_after_ten_minutes(self):
         def broken(config):

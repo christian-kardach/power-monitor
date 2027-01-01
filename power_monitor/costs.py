@@ -132,7 +132,10 @@ def day(db, config, start, end):
         if plug["first"] > start + 3_600_000:
             partial.add(plug["name"])
     watts = config["water_heater"]["watts"]
-    if watts and db.execute("SELECT 1 FROM heater WHERE ts >= ? AND ts < ?", (start, end)).fetchone():
+    first = db.execute("SELECT MIN(ts) FROM heater WHERE ts >= ? AND ts < ?", (start, end)).fetchone()[0]
+    if watts and first:
+        if first > start + 3_600_000:
+            partial.add("Water heater")
         loads["Water heater"] = _total(
             ((ts, seconds * watts / 3_600_000) for ts, seconds in heater.usage(db, start, end)), table)
     bought = max((r["consumption_today"] for r in readings if r["consumption_today"] is not None), default=None)
