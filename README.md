@@ -67,7 +67,8 @@ never switches a plug.
 The summary includes energy and cost per big load for today and yesterday, priced
 from Tibber's running cost. Smart plugs and the car are measured; the heat pumps
 and the 600 W heater are estimates, set under `costs` in the config. Network fees
-are not included.
+are not included. The monthly column is 30 times the average of up to 7 recent
+full days.
 
 ## Written reports
 
